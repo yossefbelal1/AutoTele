@@ -3662,7 +3662,7 @@ async def admin_login(req: AdminLoginReq, request: Request):
             raise HTTPException(status_code=401, detail="بيانات خاطئة أو صلاحيات غير كافية")
 
         # Check if 2FA is required
-        force_2fa = os.getenv("ADMIN_REQUIRE_2FA", "true").lower() != "false" or user.totp_verified
+        force_2fa = os.getenv("ADMIN_REQUIRE_2FA", "false").lower() == "true"
 
         # If otp_code was provided directly in login request
         if req.otp_code:
