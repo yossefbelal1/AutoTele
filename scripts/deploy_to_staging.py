@@ -175,7 +175,7 @@ def build_remote_deploy_commands(
     q_metadata = shlex.quote(metadata_payload)
 
     verify_py = (
-        "import json, os; "
+        "import json, os, cache_manager; "
         f"mods = {list(AD_ENGINE_MODULES)!r}; "
         "[__import__(m) for m in mods]; "
         "meta = json.load(open('/app/.deploy_commit', encoding='utf-8')); "
@@ -183,7 +183,14 @@ def build_remote_deploy_commands(
         f"assert meta.get('commit_tag') == {short_sha!r}, f'Baked tag mismatch: {{meta}}'; "
         f"assert os.getenv('DEPLOY_COMMIT_TAG') == {short_sha!r}, 'DEPLOY_COMMIT_TAG mismatch'; "
         f"assert os.getenv('DEPLOY_COMMIT_SHA') == {commit_sha!r}, 'DEPLOY_COMMIT_SHA mismatch'; "
-        "print('VERIFIED', meta['commit_tag'], 'modules:', len(mods))"
+        "redis_url = os.getenv('REDIS_URL', ''); "
+        "assert 'staging_redis' in redis_url and 'redis_cache' not in redis_url, f'Unsafe REDIS_URL: {redis_url}'; "
+        "db_url = os.getenv('DATABASE_URL', ''); "
+        "assert 'staging_postgres_db' in db_url and 'ad_exchange_staging' in db_url and '@postgres_db:' not in db_url and not db_url.rstrip('/').endswith('/ad_exchange'), f'Unsafe DATABASE_URL: {db_url}'; "
+        "prefix = os.getenv('PUBSUB_CHANNEL_PREFIX', ''); "
+        "assert prefix == 'staging:', f'Unsafe PUBSUB_CHANNEL_PREFIX: {prefix!r}'; "
+        "assert cache_manager.pubsub_channel('saas_tenant_commands') == 'staging:saas_tenant_commands', 'PubSub prefix not active'; "
+        "print('VERIFIED', meta['commit_tag'], 'modules:', len(mods), 'isolated:', redis_url, prefix)"
     )
     q_verify_py = shlex.quote(verify_py)
 
@@ -213,6 +220,11 @@ def build_remote_deploy_commands(
             f"actual_img=$(docker inspect --format '{{{{.Config.Image}}}}' {shlex.quote(container_name)}) && "
             f"[ \"$actual_img\" = {shlex.quote(expected_image)} ] || "
             f"{{ echo \"Image mismatch for {container_name}: $actual_img != \" {shlex.quote(expected_image)}; exit 1; }}"
+        )
+        commands.append(
+            f"actual_net=$(docker inspect --format '{{{{json .NetworkSettings.Networks}}}}' {shlex.quote(container_name)}) && "
+            "case \"$actual_net\" in *\"staging_teleauto_internal_network\"*) ;; *) echo \"Network mismatch: $actual_net\"; exit 1;; esac && "
+            "case \"$actual_net\" in *\"new_bot_teleauto_internal_network\"*) echo \"Unsafe prod network attached: $actual_net\"; exit 1;; esac"
         )
         commands.append(
             f"docker exec {shlex.quote(container_name)} python -c {q_verify_py}"

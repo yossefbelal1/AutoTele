@@ -240,3 +240,121 @@ def test_migration_verifier_aborts_if_public_schema_has_existing_tables():
     conn_empty.execute = AsyncMock(return_value=empty_result)
 
     asyncio.run(verify_ad_engine_pg_migration._assert_empty_public_schema(conn_empty))
+
+
+# ---------------------------------------------------------------------------
+# 4. Staging physical isolation & Redis Pub/Sub environment namespacing
+# ---------------------------------------------------------------------------
+
+def test_staging_compose_physically_isolates_redis_postgres_and_network():
+    compose_path = REPO_ROOT / "docker-compose.staging.yml"
+    raw_text = compose_path.read_text(encoding="utf-8")
+    data = yaml.safe_load(raw_text)
+
+    services = data["services"]
+    assert "staging_redis" in services
+    assert "staging_postgres_db" in services
+
+    # Isolated network (no external shared production network)
+    networks = data["networks"]
+    assert "teleauto_internal_network" not in networks
+    assert "staging_internal_network" in networks
+    assert networks["staging_internal_network"].get("external") is not True
+    assert networks["staging_internal_network"]["name"] == "staging_teleauto_internal_network"
+
+    # Zero references to production Redis, Postgres host, or prod network anywhere in compose file
+    assert "redis_cache" not in raw_text
+    assert "new_bot_teleauto_internal_network" not in raw_text
+    assert "@postgres_db:" not in raw_text
+
+    # Dedicated Staging Redis service & port
+    redis_svc = services["staging_redis"]
+    assert redis_svc["container_name"] == "staging_redis"
+    assert redis_svc["networks"] == ["staging_internal_network"]
+    assert "127.0.0.1:6385:6379" in redis_svc["ports"]
+
+    # Dedicated Staging Postgres service & port
+    pg_svc = services["staging_postgres_db"]
+    assert pg_svc["container_name"] == "staging_postgres"
+    assert pg_svc["networks"] == ["staging_internal_network"]
+    assert "127.0.0.1:5435:5432" in pg_svc["ports"]
+
+    # App containers use dedicated Redis, dedicated Postgres, and staging: Pub/Sub prefix
+    for app_svc_name in ("staging_fastapi_api", "staging_core_worker"):
+        svc = services[app_svc_name]
+        assert svc["networks"] == ["staging_internal_network"]
+        env_map = {}
+        for item in svc["environment"]:
+            k, v = str(item).split("=", 1)
+            env_map[k] = v
+        assert "staging_redis:6379" in env_map["REDIS_URL"]
+        assert "STAGING_REDIS_URL" in env_map["REDIS_URL"]
+        assert "staging_postgres_db:5432" in env_map["DATABASE_URL"]
+        assert "ad_exchange_staging" in env_map["DATABASE_URL"]
+        assert env_map["PUBSUB_CHANNEL_PREFIX"].endswith(":-staging:}")
+
+
+def test_pubsub_channel_namespacing_and_default_backward_compatibility(monkeypatch):
+    import cache_manager
+
+    # Default / empty prefix keeps production channel names unchanged
+    monkeypatch.delenv("PUBSUB_CHANNEL_PREFIX", raising=False)
+    monkeypatch.setattr(cache_manager, "PUBSUB_CHANNEL_PREFIX", "")
+    assert cache_manager.pubsub_channel("saas_tenant_commands") == "saas_tenant_commands"
+    assert cache_manager.pubsub_channel("saas_admin_broadcast") == "saas_admin_broadcast"
+    assert cache_manager.pubsub_channel("tenant:11:live_events") == "tenant:11:live_events"
+
+    # Staging prefix namespaces every Pub/Sub channel (with or without trailing colon)
+    monkeypatch.setenv("PUBSUB_CHANNEL_PREFIX", "staging:")
+    assert cache_manager.pubsub_channel("saas_tenant_commands") == "staging:saas_tenant_commands"
+    assert cache_manager.pubsub_channel("saas_admin_broadcast") == "staging:saas_admin_broadcast"
+    assert cache_manager.pubsub_channel("saas_otp_channel") == "staging:saas_otp_channel"
+    assert cache_manager.pubsub_channel("saas_user_notifications") == "staging:saas_user_notifications"
+    assert cache_manager.pubsub_channel("saas_live_logs") == "staging:saas_live_logs"
+    assert cache_manager.pubsub_channel("tenant:11:live_events") == "staging:tenant:11:live_events"
+    # Idempotent if called twice
+    assert cache_manager.pubsub_channel("staging:saas_tenant_commands") == "staging:saas_tenant_commands"
+
+    monkeypatch.setenv("PUBSUB_CHANNEL_PREFIX", "staging")
+    assert cache_manager.pubsub_channel("saas_tenant_commands") == "staging:saas_tenant_commands"
+
+
+def test_no_raw_unprefixed_pubsub_channels_remain_in_app_code():
+    import re
+
+    pubsub_channels = [
+        "saas_tenant_commands",
+        "saas_admin_broadcast",
+        "saas_otp_channel",
+        "saas_user_notifications",
+        "saas_live_logs",
+    ]
+    for fname in ("main_api.py", "worker.py", "status_bot.py"):
+        src = (REPO_ROOT / fname).read_text(encoding="utf-8")
+        for ch in pubsub_channels:
+            # Find any quoted occurrence not wrapped in pubsub_channel("...")
+            for m in re.finditer(rf'["\']{ch}["\']', src):
+                prefix_ctx = src[max(0, m.start() - 35):m.start()]
+                if "logger." in prefix_ctx:
+                    continue
+                assert "pubsub_channel(" in prefix_ctx, (
+                    f"{fname}: raw unprefixed Pub/Sub channel {ch!r} near: {prefix_ctx!r}"
+                )
+        for m in re.finditer(r'f["\']tenant:\{[^}]+\}:live_events["\']', src):
+            prefix_ctx = src[max(0, m.start() - 35):m.start()]
+            assert "pubsub_channel(" in prefix_ctx, (
+                f"{fname}: raw tenant live_events channel near: {prefix_ctx!r}"
+            )
+
+
+def test_deploy_commands_enforce_staging_isolation_checks():
+    full_sha = "b" * 40
+    short_sha = full_sha[:12]
+    joined = "\n".join(
+        deploy_to_staging.build_remote_deploy_commands(commit_sha=full_sha, short_sha=short_sha)
+    )
+    assert "staging_redis" in joined
+    assert "redis_cache" in joined  # asserted as forbidden in remote verify_py
+    assert "staging_postgres_db" in joined
+    assert "PUBSUB_CHANNEL_PREFIX" in joined
+    assert "staging_teleauto_internal_network" in joined

@@ -547,13 +547,13 @@ async def execute_bot_exchange_accept(user_id: int, request_id: int, lifespan_ov
                 
                 try:
                     import json as _json
-                    from cache_manager import redis_client
+                    from cache_manager import redis_client, pubsub_channel
                     payload = {
                         "user_id": req_obj.requester_user_id,
                         "message_text": f"🎉 **قام المعلن ({recipient_name}) بقبول طلب نشر حملتك #{req_obj.id}!**\n⏱ **مدة النشر**: {life_lbl}\n🚀 جاري النشر في جميع قنواته الآن.",
                         "is_important": True
                     }
-                    await redis_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+                    await redis_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
                 except Exception as pe:
                     logger.debug(f"Failed to publish campaign accept alert to redis: {pe}")
 
@@ -701,13 +701,13 @@ async def execute_bot_exchange_accept(user_id: int, request_id: int, lifespan_ov
                 
                 try:
                     import json as _json
-                    from cache_manager import redis_client
+                    from cache_manager import redis_client, pubsub_channel
                     payload = {
                         "user_id": req_obj.requester_user_id,
                         "message_text": f"🎉 **قام المعلن ({recipient_name}) بقبول طلب التبادل الإعلاني #{req_obj.id}!**\n⏱ **مدة النشر**: {life_lbl}\n🚀 بدأ النشر المتبادل في القناتين بنجاح.",
                         "is_important": True
                     }
-                    await redis_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+                    await redis_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
                 except Exception as pe:
                     logger.debug(f"Failed to publish exchange accept alert to redis: {pe}")
 
@@ -765,13 +765,13 @@ async def execute_bot_exchange_reject(user_id: int, request_id: int) -> tuple[bo
             
             try:
                 import json as _json
-                from cache_manager import redis_client
+                from cache_manager import redis_client, pubsub_channel
                 payload = {
                     "user_id": req_obj.requester_user_id,
                     "message_text": f"❌ **اعتذر المعلن ({recipient_name}) عن قبول طلبك #{req_obj.id}.**",
                     "is_important": True
                 }
-                await redis_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+                await redis_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
             except Exception as pe:
                 logger.debug(f"Failed to publish reject alert to redis: {pe}")
 

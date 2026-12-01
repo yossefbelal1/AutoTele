@@ -61,7 +61,8 @@ from cache_manager import (
     redis_client,
     get_channel_custom_templates_cache,
     save_channel_custom_templates_cache,
-    clear_channel_custom_templates_cache
+    clear_channel_custom_templates_cache,
+    pubsub_channel
 )
 
 import redis
@@ -80,7 +81,7 @@ class RedisPublishHandler(logging.Handler):
             socket_connect_timeout=0.5,
             max_connections=5
         )
-        self.channel = "saas_live_logs"
+        self.channel = pubsub_channel("saas_live_logs")
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
     def emit(self, record):
@@ -118,7 +119,7 @@ class RedisPublishHandler(logging.Handler):
 
     def _publish_to_redis(self, log_obj):
         try:
-            self.redis_client.publish(self.channel, _json.dumps(log_obj, ensure_ascii=False))
+            self.redis_client.publish(pubsub_channel(self.channel), _json.dumps(log_obj, ensure_ascii=False))
         except Exception:
             pass
 
@@ -737,7 +738,7 @@ async def send_demotion_notifications(
         try:
             await log_tenant_event(tenant_id, f"🚨 تنبيه أمان: تم رصد {action_label} في القناة {chat_title} بواسطة {owner_disp}!")
             await redis_client.publish(
-                "saas_live_logs",
+                pubsub_channel("saas_live_logs"),
                 json.dumps({
                     "tenant_id": tenant_id,
                     "type": "channel_demotion",
@@ -9535,9 +9536,13 @@ async def dispatch_worker_broadcast(
 async def redis_pubsub_listener():
     from cache_manager import redis_pubsub_client, redis_client
     import json
+    otp_ch = pubsub_channel("saas_otp_channel")
+    broadcast_ch = pubsub_channel("saas_admin_broadcast")
+    cmd_ch = pubsub_channel("saas_tenant_commands")
+    notif_ch = pubsub_channel("saas_user_notifications")
     pubsub = redis_pubsub_client.pubsub()
-    await pubsub.subscribe("saas_otp_channel", "saas_admin_broadcast", "saas_tenant_commands", "saas_user_notifications")
-    logger.info("Redis Pub/Sub listener started for saas_otp_channel, saas_admin_broadcast, saas_tenant_commands, and saas_user_notifications.")
+    await pubsub.subscribe(otp_ch, broadcast_ch, cmd_ch, notif_ch)
+    logger.info(f"Redis Pub/Sub listener started for {otp_ch}, {broadcast_ch}, {cmd_ch}, and {notif_ch}.")
     
     while global_worker_running:
         try:
@@ -9547,7 +9552,7 @@ async def redis_pubsub_listener():
                 raw_data = message["data"]
                 data = json.loads(raw_data)
                 
-                if channel == "saas_otp_channel":
+                if channel == otp_ch:
                     otp_code = data.get("otp_code")
                     targets = data.get("targets", [])
                     text = f"🔑 كود الدخول الثنائي المؤقت للوحة الإدارة هو: {otp_code}\nصالح لمدة 5 دقائق."
@@ -9596,7 +9601,7 @@ async def redis_pubsub_listener():
                     if not sent:
                         logger.warning("Could not send admin OTP code. No admin clients are active and no admins have status bot chat IDs configured.")
                         
-                elif channel == "saas_admin_broadcast":
+                elif channel == broadcast_ch:
                     campaign_id = data.get("campaign_id")
                     message_text = data.get("message_text")
                     target_user_id = data.get("target_user_id")
@@ -9633,7 +9638,7 @@ async def redis_pubsub_listener():
                             campaign_id=campaign_id
                         ))
                         
-                elif channel == "saas_tenant_commands":
+                elif channel == cmd_ch:
                     tenant_id = data.get("tenant_id")
                     command = data.get("command")
                     if command == "refresh_campaign_channels":
@@ -9839,7 +9844,7 @@ async def redis_pubsub_listener():
                         except Exception as e_pub:
                             logger.error(f"Error publishing live stop event in cancel_jobs: {e_pub}")
                         
-                elif channel == "saas_user_notifications":
+                elif channel == notif_ch:
                     user_id = data.get("user_id")
                     message_text = data.get("message_text")
                     exchange_request_id = data.get("exchange_request_id")
@@ -9880,7 +9885,7 @@ async def redis_pubsub_listener():
             await asyncio.sleep(2)
             
     try:
-        await pubsub.unsubscribe("saas_otp_channel", "saas_admin_broadcast", "saas_tenant_commands", "saas_user_notifications")
+        await pubsub.unsubscribe(otp_ch, broadcast_ch, cmd_ch, notif_ch)
         await pubsub.close()
     except Exception:
         pass

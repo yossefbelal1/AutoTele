@@ -47,7 +47,7 @@ from db_manager import (
     SubscriptionNotificationLog, BroadcastCampaign, BroadcastDeliveryLog,
     ArchivedSubscriber
 )
-from cache_manager import is_rate_limited, is_key_rate_limited, redis_client, redis_pubsub_client, clear_tenant_cache, get_channels_cache, get_invite_link
+from cache_manager import is_rate_limited, is_key_rate_limited, redis_client, redis_pubsub_client, clear_tenant_cache, get_channels_cache, get_invite_link, pubsub_channel
 
 import redis
 import re as _re
@@ -61,7 +61,7 @@ class RedisPublishHandler(logging.Handler):
         super().__init__()
         redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
         self.redis_client = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0, max_connections=5)
-        self.channel = "saas_live_logs"
+        self.channel = pubsub_channel("saas_live_logs")
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
     def emit(self, record):
@@ -97,7 +97,7 @@ class RedisPublishHandler(logging.Handler):
 
     def _publish_to_redis(self, log_obj):
         try:
-            self.redis_client.publish(self.channel, _json.dumps(log_obj, ensure_ascii=False))
+            self.redis_client.publish(pubsub_channel(self.channel), _json.dumps(log_obj, ensure_ascii=False))
         except Exception:
             pass
 
@@ -633,7 +633,7 @@ async def forgot_password(req: ForgotPasswordReq, request: Request):
                     f"🛡️ كلمة مرورك الحالية لا تزال صالحة ولم يتم مسحها، ولن تتغير نهائياً إلا بعد تسجيل الدخول بهذا الرمز."
                 )
             }
-            await r_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+            await r_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
             logger.info(f"Successfully published temporary password reset notification for user {user.id}")
         except Exception as e:
             logger.error(f"Failed to publish password reset notification: {e}")
@@ -1576,7 +1576,7 @@ async def get_campaign_channels_analytics(
                 # Clear any old completion flag before publishing
                 await redis_client.delete(f"tenant:{acc_id}:refresh_completed")
                 await redis_client.publish(
-                    "saas_tenant_commands",
+                    pubsub_channel("saas_tenant_commands"),
                     json.dumps({
                         "tenant_id": acc_id,
                         "command": "refresh_campaign_channels",
@@ -2279,7 +2279,7 @@ async def stop_everything(user_id: int = Depends(get_current_user)):
         from cache_manager import redis_client, get_invite_link
         import json
         await redis_client.publish(
-            "saas_tenant_commands",
+            pubsub_channel("saas_tenant_commands"),
             json.dumps({"tenant_id": tenant_id, "command": "cancel_jobs"})
         )
 
@@ -2721,7 +2721,7 @@ async def user_live_stream(request: Request, user_id: int = Depends(get_current_
             raise HTTPException(status_code=400, detail="لا يوجد حساب تيليجرام نشط مرتبط.")
         tenant_id = tg_account.id
 
-    channel = f"tenant:{tenant_id}:live_events"
+    channel = pubsub_channel(f"tenant:{tenant_id}:live_events")
 
     async def event_generator():
         pubsub = redis_pubsub_client.pubsub()
@@ -2813,7 +2813,7 @@ async def delete_single_scheduled_job(task_id: int, user_id: int = Depends(get_c
             from cache_manager import redis_client, get_invite_link
             import json as _json
             await redis_client.publish(
-                "saas_tenant_commands",
+                pubsub_channel("saas_tenant_commands"),
                 _json.dumps({
                     "tenant_id": tg_account.id,
                     "command": "cancel_single_job",
@@ -2877,7 +2877,7 @@ async def update_single_scheduled_job(task_id: int, req: UpdateScheduledJobReq, 
             from cache_manager import redis_client, get_invite_link
             import json as _json
             await redis_client.publish(
-                "saas_tenant_commands",
+                pubsub_channel("saas_tenant_commands"),
                 _json.dumps({
                     "tenant_id": tg_account.id,
                     "command": "update_single_job",
@@ -2917,7 +2917,7 @@ async def clear_user_scheduled_jobs(user_id: int = Depends(get_current_user)):
             from cache_manager import redis_client, get_invite_link
             import json as _json
             await redis_client.publish(
-                "saas_tenant_commands",
+                pubsub_channel("saas_tenant_commands"),
                 _json.dumps({"tenant_id": tg_account.id, "command": "cancel_jobs"})
             )
         except Exception as pe:
@@ -3533,7 +3533,7 @@ async def send_renewal_alert_task(user_id: int, plan_label: str, new_end_str: st
             "user_id": user_id,
             "message_text": alert_msg
         }
-        await redis_client.publish("saas_user_notifications", json.dumps(payload, ensure_ascii=False))
+        await redis_client.publish(pubsub_channel("saas_user_notifications"), json.dumps(payload, ensure_ascii=False))
         logger.info(f"Published subscription renewal alert to Redis for user {user_id}")
     except Exception as e:
         logger.error(f"Failed to publish user renewal alert to Redis: {e}")
@@ -3573,7 +3573,7 @@ async def send_telegram_otp(otp_code: str):
     try:
         import json as _json
         num_subs = await redis_client.publish(
-            "saas_otp_channel",
+            pubsub_channel("saas_otp_channel"),
             _json.dumps({"otp_code": otp_code, "targets": targets})
         )
         if num_subs > 0:
@@ -3961,7 +3961,7 @@ async def stop_admin_campaign_task(task_id: int, admin_user: User = Depends(chec
 
         try:
             await redis_client.publish(
-                "saas_tenant_commands",
+                pubsub_channel("saas_tenant_commands"),
                 json.dumps({"tenant_id": task.telegram_account_id, "command": "cancel_jobs"})
             )
         except Exception as pe:
@@ -4920,7 +4920,7 @@ async def delete_user_account(target_user_id: int, admin_user: User = Depends(ch
         for acc in accounts:
             try:
                 await redis_client.publish(
-                    "saas_tenant_commands",
+                    pubsub_channel("saas_tenant_commands"),
                     json.dumps({"tenant_id": acc.id, "command": "stop_worker"})
                 )
             except Exception as e:
@@ -5032,7 +5032,7 @@ async def admin_reject_user_registration(target_user_id: int, admin_user: User =
         for acc in accounts:
             try:
                 await redis_client.publish(
-                    "saas_tenant_commands",
+                    pubsub_channel("saas_tenant_commands"),
                     json.dumps({"tenant_id": acc.id, "command": "stop_worker"})
                 )
             except Exception:
@@ -5676,7 +5676,7 @@ async def dispatch_admin_broadcast(
             "media_filename": media_filename
         }
         num_subs = await redis_client.publish(
-            "saas_admin_broadcast",
+            pubsub_channel("saas_admin_broadcast"),
             _json.dumps(payload)
         )
         logger.info(f"Broadcast message successfully published to saas_admin_broadcast. Subscribers: {num_subs}")
@@ -6169,7 +6169,7 @@ async def live_logs_stream(request: Request, tenant_id: Optional[int] = None, ad
 
     async def log_generator():
         pubsub = redis_pubsub_client.pubsub()
-        await pubsub.subscribe("saas_live_logs")
+        await pubsub.subscribe(pubsub_channel("saas_live_logs"))
         try:
             scope = f"tenant {tenant_id}" if tenant_id else "جميع المشتركين"
             hello = _json.dumps({
@@ -6206,7 +6206,7 @@ async def live_logs_stream(request: Request, tenant_id: Optional[int] = None, ad
             pass
         finally:
             try:
-                await pubsub.unsubscribe("saas_live_logs")
+                await pubsub.unsubscribe(pubsub_channel("saas_live_logs"))
                 await pubsub.close()
             except Exception:
                 pass
@@ -6895,7 +6895,7 @@ async def create_exchange_request(req: CreateExchangeReq, current_user_id: int =
                 "exchange_request_id": new_req.id,
                 "message_text": notif_msg
             }
-            await redis_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+            await redis_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
         except Exception as pe:
             logger.debug(f"Failed to publish exchange notification to redis: {pe}")
 
@@ -7269,7 +7269,7 @@ async def accept_exchange_request(request_id: int, req: AcceptExchangeReq, curre
                     "message_text": f"🎉 **وافق المعلن ({recipient_name}) على طلب التبادل بقناته ({b_title})!**\n⏱ **المدة**: {life_lbl}\n🚀 بدأ النشر المتبادل فوراً بنجاح.",
                     "is_important": True
                 }
-                await redis_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+                await redis_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
             except Exception as pe:
                 logger.debug(f"Failed to publish exchange accept alert to redis: {pe}")
 
@@ -7342,7 +7342,7 @@ async def accept_exchange_request(request_id: int, req: AcceptExchangeReq, curre
                     "message_text": f"🎉 **وافق المعلن ({recipient_name}) على تنفيذ ونشر حملتك #{req_obj.id}!**\n⏱ **المدة**: {life_lbl}\n🚀 بدأ النشر في جميع قنواته الآن بنجاح.",
                     "is_important": True
                 }
-                await redis_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+                await redis_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
             except Exception as pe:
                 logger.debug(f"Failed to publish campaign accept alert to redis: {pe}")
 
@@ -7395,7 +7395,7 @@ async def reject_exchange_request(request_id: int, req: Optional[RejectExchangeR
                     "message_text": f"❌ **اعتذر المعلن ({recipient_name}) عن قبول طلب {req_label} #{req_obj.id}.**",
                     "is_important": True
                 }
-                await redis_client.publish("saas_user_notifications", _json.dumps(payload, ensure_ascii=False))
+                await redis_client.publish(pubsub_channel("saas_user_notifications"), _json.dumps(payload, ensure_ascii=False))
             except Exception as pe:
                 logger.debug(f"Failed to publish reject alert to redis: {pe}")
 

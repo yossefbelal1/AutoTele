@@ -12,6 +12,18 @@ logger = logging.getLogger(__name__)
 
 # 1. إعدادات البيئة والـ TTLs الافتراضية لمنع تضخم الذاكرة (RAM Bloating)
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+PUBSUB_CHANNEL_PREFIX = os.getenv("PUBSUB_CHANNEL_PREFIX", "").strip()
+
+
+def pubsub_channel(channel_name: str) -> str:
+    """Namespace Redis Pub/Sub channels per environment when PUBSUB_CHANNEL_PREFIX is configured."""
+    prefix = os.getenv("PUBSUB_CHANNEL_PREFIX", PUBSUB_CHANNEL_PREFIX).strip()
+    if not prefix:
+        return channel_name
+    normalized_prefix = prefix if prefix.endswith(":") else f"{prefix}:"
+    if channel_name.startswith(normalized_prefix):
+        return channel_name
+    return f"{normalized_prefix}{channel_name}"
 
 CHANNELS_CACHE_TTL = int(os.getenv("CHANNELS_CACHE_TTL", 43200))  # 12 ساعة
 ADMIN_CHATS_CACHE_TTL = int(os.getenv("ADMIN_CHATS_CACHE_TTL", 43200))  # 12 ساعة
@@ -217,7 +229,7 @@ async def publish_tenant_live_event(telegram_account_id: int, event_data: dict) 
     """
     if not telegram_account_id:
         return False
-    channel = f"tenant:{telegram_account_id}:live_events"
+    channel = pubsub_channel(f"tenant:{telegram_account_id}:live_events")
     try:
         payload = json.dumps(event_data, ensure_ascii=False)
         await redis_client.publish(channel, payload)
