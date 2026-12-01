@@ -7,6 +7,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -247,10 +248,58 @@ class AdTemplate(Base):
     channel_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
     channel_title: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     template_text: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    marketing_angle: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    tone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    language: Mapped[Optional[str]] = mapped_column(String(16), nullable=True, default="ar", server_default="ar")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     account: Mapped["TelegramAccount"] = relationship("TelegramAccount", back_populates="ad_templates")
+
+
+class AdPublicationHistory(Base):
+    """Persistent per-tenant, per-publishing-channel history for anti-repetition and audit."""
+    __tablename__ = "ad_publication_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    telegram_account_id: Mapped[int] = mapped_column(ForeignKey("telegram_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    publishing_channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    destination_channel_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    campaign_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    template_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    marketing_angle: Mapped[str] = mapped_column(String(80), nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False)
+    channel_category: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    opening_phrase: Mapped[str] = mapped_column(String(255), nullable=False)
+    rendered_body_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    rendered_body: Mapped[str] = mapped_column(Text, nullable=False)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+    __table_args__ = (
+        Index("idx_ad_pub_hist_tenant_chan_time", "telegram_account_id", "publishing_channel_id", "published_at"),
+        Index("idx_ad_pub_hist_tmpl", "telegram_account_id", "template_id"),
+    )
+
+
+class AdTemplatePerformance(Base):
+    """Aggregated template performance metrics isolated per tenant and channel category."""
+    __tablename__ = "ad_template_performance"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    telegram_account_id: Mapped[int] = mapped_column(ForeignKey("telegram_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    template_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    marketing_angle: Mapped[str] = mapped_column(String(80), nullable=False)
+    channel_category: Mapped[str] = mapped_column(String(80), nullable=False, default="general", server_default="general")
+    usage_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    link_clicks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    actual_joins: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    conversion_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0.0")
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("telegram_account_id", "template_id", "channel_category", name="uq_ad_perf_tenant_tmpl_cat"),
+        Index("idx_ad_perf_tenant_angle", "telegram_account_id", "marketing_angle"),
+    )
 
 class CryptoPayment(Base):
     __tablename__ = "crypto_payments"
@@ -462,6 +511,10 @@ async def init_db() -> None:
                 await conn.execute(text("ALTER TABLE exchange_agreements ADD COLUMN IF NOT EXISTS recipient_host_channels TEXT;"))
                 await conn.execute(text("ALTER TABLE ad_templates ADD COLUMN IF NOT EXISTS channel_id BIGINT;"))
                 await conn.execute(text("ALTER TABLE ad_templates ADD COLUMN IF NOT EXISTS channel_title VARCHAR(255);"))
+                await conn.execute(text("ALTER TABLE ad_templates ADD COLUMN IF NOT EXISTS category VARCHAR(80);"))
+                await conn.execute(text("ALTER TABLE ad_templates ADD COLUMN IF NOT EXISTS marketing_angle VARCHAR(80);"))
+                await conn.execute(text("ALTER TABLE ad_templates ADD COLUMN IF NOT EXISTS tone VARCHAR(50);"))
+                await conn.execute(text("ALTER TABLE ad_templates ADD COLUMN IF NOT EXISTS language VARCHAR(16) DEFAULT 'ar';"))
                 await conn.execute(text("ALTER TABLE telegram_accounts ALTER COLUMN api_hash TYPE TEXT;"))
             except Exception as me:
                 logger.warning(f"Schema migration check notice: {me}")

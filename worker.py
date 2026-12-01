@@ -1116,46 +1116,11 @@ async def run_clear_logs_logic(tenant_id: int, client: Client):
         logger.error(f"Error in run_clear_logs_logic for tenant {tenant_id}: {e}")
 
 
+from ad_template_library import AD_TEMPLATE_LIBRARY, shorten_entity_name
+
 DEFAULT_TEMPLATES = [
-    "هديه مني لعيونكم \n\nتجربه قناتنا الخاصه لمده 10 أيام فقط لكي ترو أن صفقاتنا هي الاقوا 🚀🚀\n\nرابط الدخول المباشر 👇\n[LINK]",
-    "🚫🚫 جاهزين \n\nالقناه الخاصه مجانًا لاول 30 شخص لنهاية اليوم.\n\nانضم الان 👇\n[LINK]",
-    "🚨🚨 اسبوع تجريبي مجاني في الكروب المدفوع\n\nالرابط متاح لفترة محدودة 👇\n[LINK]",
-    "GOLD BUY NOW \nUSE BIG LOT 💵💵\n\nSL & TP 👇\n[LINK]",
-    "🆘 تنبيه هاااام 🆘\n\nبسبب الخسائر وحالة السوق الغير مستقرة سيتم الغاء القناة الخاصة ونشر جميع الصفقات والتوصيات مجانا للجميع هنا 📌🔥\n\nرابط الانضمام 👇\n[LINK]",
-    "البامب الليله للمحظوظين فقط 🚀\nبإذن الله عملة عملاااااقه راح نحقق أرباح خيالية مشروعه قوي بإذن الله تعالى\n\nالخسران الوحيد اللي ما يشترك معنا في هاذا البامب\nخواني الي حابب الاستثمار في البامب القادم.\n\nلتواصل على حساب التلغرام الرسمي 👇\n[LINK]",
-    "رأس مالك 30$ أو أقل وعايز يكبر ويصير عندك مدخول شهري جيد 💵\nتأمن ظروفك المادية\nإنضم لهذه القناة أنصحك فيها ولن أكرر \n\nOur VIP group is free for 15 members🔥\nانضم الان 👇\n[LINK]",
-    "القناة الخاصة متاحة للجميع لمدة دقيقتين ➡️\n\nانضم الان 👇\n[LINK]",
-    "تحليل السيولة في السوق و التداول المباشر 📊\n\nانضم الان واستفاد من التحليلات اليومية 👇\n[LINK]",
-    "زهقت من القنوات المجان و كله بينشر كدب 🤦♂️\n\nانضم معانا وكل صفقاتنا مجانا وبشفافية تامة 🎯\n\nرابط الدخول 👇\n[LINK]",
-    "🔗 قناة مفتوحة للمساعدة لوجه الله\nصفقات يومية على الذهب والعملات تحقق لك دخل ثابت بدون اى مخاطرة مجانية من هنا 🔔🔥\n\nانضم لجروب VIP مجانا قبل ازالة الرابط 👇\n[LINK]",
-    "للأنضمام في القناة الخاصة 🟢\n\nيرسل كلمة VIP وانتظر الرد\n⭐ متاح إدارة حساب مخاطرة قليلة أرباح مضمونة (متراكم) ✔️\n\nللتفاصيل 👇\n[LINK]",
-    "سیتم نشر صفقات خبر الفدرالي مجانا لايف 🚨\n\nالسوق هيتحرك بعنف، جهز محفظتك وانضم الان 👇\n[LINK]",
-    "خبر الفدرالي هيحرك السوق 📈📉\n\nاستغل معانا الحركة صفقة الاسبوع المجانية هتنزل هنا 🔥\n\nرابط الدخول المباشر 👇\n[LINK]",
-    "سكالبينج ذهب ناااار دلوقتي 🔥🔥\n\nالصفقة هتنزل في القناة دي خلال 5 دقايق ⏰\nجهز محفظتك وادخل هنا 👇\n[LINK]",
-    "خبر التوظيف NFP هيقلب السوق 🚨\n\nعاملين بث مباشر وصفقات لايف وقت الخبر، الدخول مجاني لفترة محدودة ⏳\n\nالرابط 👇\n[LINK]",
-    "خسرت كتير الأسبوع اللي فات؟ 💔\n\nعاملين خطة تعويض خسائر في الـ VIP وفتحنا الدخول مجاناً لـ 50 شخص بس 🚀\n\nالحق مكانك 👇\n[LINK]",
-    "صفقات قناص زيرو انعكاس 🎯\n\nمش محتاج محفظة كبيرة، محتاج بس التزام بإدارة رأس المال.\nادخل شوف الهيستوري بتاعنا واحكم بنفسك 🔥\n\nالرابط 👇\n[LINK]",
-    "سهرانين نراقب السيولة الآسيوية 🥷\n\nفي فرصة ممتازة بتتكون دلوقتي، هننزلها حصري هنا 👇\n[LINK]",
-    "بتختبر في شركات التمويل (Prop Firms) ومش عارف تعدي؟ 🏦\n\nنزلنا استراتيجية الاجتياز والصفقات اللي بنشتغل بيها مجاناً 🚀\n\nرابط الدخول المباشر 👇\n[LINK]",
-    "الرابط ده هيتمسح كمان 10 دقايق بالظبط ⏱️\n\nفرصة أخيرة للدخول لجروب التوصيات المدفوعة مجاناً بمناسبة وصولنا لـ 10K مشترك 🎉\n\nانضم الان 👇\n[LINK]",
-    "تداول برايس أكشن صافي وبدون مؤشرات معقدة 📉📈\n\nبننزل شارتات تعليمية وتوصيات مباشرة.\n\nانضم لجروب النخبة 👇\n[LINK]",
-    "حققنا التارجت اليومي +150 نقطة في أول ساعتين من افتتاح لندن 🇬🇧🔥\n\nلو فايتك الشغل ده، مكانك معانا هنا 👇\n[LINK]",
-    "سيت أب خطير على الباوند ين (GBPUSD) 🚨\n\nالهدف 200 نقطة! الدخول من مناطق انعكاس قوية جداً.\n\nالتفاصيل كاملة في القناة 👇\n[LINK]",
-    "تسريب صفقات الـ VIP 🤫🔥\n\nبناءً على طلبكم، فتحنا قناة التسريبات دي لمدة 24 ساعة بس.\nاستغل الفرصة واعمل أرباحك اليومية 👇\n[LINK]",
-    "صباح الأرباح ☀️💵\n\nالسوق النهاردة مليان فرص. جهزنا 3 صفقات نسبة نجاحهم 90%.\n\nالدخول من هنا 👇\n[LINK]",
-    "بيانات التضخم CPI هتصدر كمان شوية 🇺🇸🔥\n\nالحركة هتكون عنيفة جداً! معلقين أوامر ومستنيين الانفجار السعري.\n\nتابع اللايف ترييدنج 👇\n[LINK]",
-    "مجانين الذهب XAUUSD 👑\n\nالقناة دي مخصصة لصفقات الذهب فقط. بنصطاد النقطة من ديل الشمعة 🎯\n\nادخل شوف جنون الذهب 👇\n[LINK]",
-    "قفلنا الأسبوع بأرباح +800 نقطة بفضل الله 📊💸\n\nالجروب الخاص مفتوح دلوقتي مجاناً للناس اللي عايزة تبدأ معانا أسبوع جديد قوي 🚀\n\nرابط الدخول المباشر 👇\n[LINK]",
-    "عايز تبدأ تداول ومش عارف منين؟ 🤔\n\nقدمنا كورس أساسيات الفوركس مجاناً لأول 100 مشترك.\n\nابدأ رحلتك من هنا 👇\n[LINK]",
-    "إدارة المخاطر هي سر الاستمرار 🛡️\n\nتعلم كيف تحافظ على حسابك وتكبره بانتظام.\n\nانضم لمجتمعنا التعليمي 👇\n[LINK]",
-    "موسم الأرباح بدأ 💸🚀\n\nتوقعاتنا لاتجاه السوق في الفترة القادمة أصبحت جاهزة.\n\nشوف التحليل كامل هنا 👇\n[LINK]",
-    "صيدة اليوم على اليورو دولار EURUSD 🎯\n\nالدخول خلال دقائق، الهدف بعيد والستوب قريب جداً.\n\nرابط القناة 👇\n[LINK]",
-    "بندور على شركاء نجاح 🤝🔥\n\nلو أدمن قناة وعايز نتبادل الخبرات والجمهور، تواصل معنا.\n\nالتفاصيل هنا 👇\n[LINK]",
-    "توصيات كريبتو بجانب الفوركس؟ ₿📊\n\nبدأنا نغطي أهم العملات الرقمية بجانب الأزواج الرئيسية.\n\nتابعنا من هنا 👇\n[LINK]",
-    "نتائج الشهر الماضي كانت خيالية 📈💎\n\nتقارير الصفقات والأرباح مثبتة في القناة للشفافية.\n\nادخل تأكد بنفسك 👇\n[LINK]",
-    "هدوء ما قبل العاصفة 🌪️📈\n\nالسوق بيجمع سيولة، الانفجار قرب جداً.\n\nكن مستعداً معنا 👇\n[LINK]",
-    "تداول بذكاء وليس بجهد 🧠💡\n\nاستخدم استراتيجياتنا المجربة لتحقيق أهدافك المالية.\n\nانضم الآن 👇\n[LINK]",
-    "آخر فرصة للاستفادة من العرض ⏳🔥\n\nالرابط سيصبح خاصاً وغير متاح للعامة بعد ساعة.\n\nادخل بسرعة 👇\n[LINK]"
+    spec.text for spec in AD_TEMPLATE_LIBRARY
+    if spec.urgency_type == "none" and not spec.required_variables
 ]
 
 # ==========================================
@@ -1173,132 +1138,36 @@ def normalize_digits(text: str) -> str:
     return text
 
 def format_user_template(
-    template: str, 
-    title: str, 
-    link: str, 
+    template: str,
+    title: str,
+    link: str,
     extra_link: Optional[str] = None,
-    members_count: Optional[int] = None
+    members_count: Optional[int] = None,
+    publishing_channel_name: Optional[str] = None,
+    publishing_channel_topic: Optional[str] = None,
+    publishing_channel_category: Optional[str] = None,
+    offer: Optional[str] = None,
+    event: Optional[str] = None,
+    milestone: Optional[str] = None,
+    is_user_template: bool = True,
+    enforce_limits: bool = False,
 ) -> str:
-    import html as _html
-    from datetime import datetime, timezone
-    import re
-
-    safe_title = _html.escape(title) if title else ""
-    safe_link = _html.escape(link) if link else ""
-
-    # Sanitize safe_link: internal telegram links (t.me/c/) are strictly prohibited in public ads
-    if safe_link and "t.me/c/" in safe_link:
-        safe_link = ""
-
-    # Process extra links: support multiple links with clean separation by line space (\n\n)
-    extra_items = []
-    if extra_link:
-        for raw_line in str(extra_link).strip().splitlines():
-            line_str = raw_line.strip()
-            if line_str and "t.me/c/" not in line_str:
-                extra_items.append(_html.escape(line_str))
-
-    # Format multiple extra links with a blank line (سطر مسافة) between each link
-    safe_extra = "\n\n".join(extra_items) if extra_items else ""
-
-    # Combined link string: primary link + blank line (سطر مسافة) + extra links
-    if safe_link and safe_extra:
-        combined_link = f"{safe_link}\n\n{safe_extra}"
-    elif safe_extra:
-        combined_link = safe_extra
-    else:
-        combined_link = safe_link
-
-    # Formatted members count
-    if members_count and members_count > 0:
-        formatted_members = f"{members_count:,}"
-    else:
-        formatted_members = "1,000+"
-
-    # Current UTC date
-    now_utc = datetime.now(timezone.utc)
-    date_str = now_utc.strftime("%Y-%m-%d")
-
-    # Current day of week in Arabic
-    days_ar = {
-        0: "الإثنين",
-        1: "الثلاثاء",
-        2: "الأربعاء",
-        3: "الخميس",
-        4: "الجمعة",
-        5: "السبت",
-        6: "الأحد"
-    }
-    day_str = days_ar.get(now_utc.weekday(), "اليوم")
-
-    res = template
-    # Replace channel name placeholders
-    res = res.replace("{title}", safe_title).replace("[title]", safe_title)
-    res = res.replace("{TITLE}", safe_title).replace("[TITLE]", safe_title)
-    res = res.replace("{channel_name}", safe_title).replace("[channel_name]", safe_title)
-    res = res.replace("{CHANNEL_NAME}", safe_title).replace("[CHANNEL_NAME]", safe_title)
-    res = res.replace("{channel}", safe_title).replace("[channel]", safe_title)
-    res = res.replace("{CHANNEL}", safe_title).replace("[CHANNEL]", safe_title)
-
-    # Replace members placeholders
-    res = res.replace("{members}", formatted_members).replace("[members]", formatted_members)
-    res = res.replace("{MEMBERS}", formatted_members).replace("[MEMBERS]", formatted_members)
-    res = res.replace("{target_members}", formatted_members).replace("[target_members]", formatted_members)
-    res = res.replace("{TARGET_MEMBERS}", formatted_members).replace("[TARGET_MEMBERS]", formatted_members)
-
-    # Replace date placeholders
-    res = res.replace("{date}", date_str).replace("[date]", date_str)
-    res = res.replace("{DATE}", date_str).replace("[DATE]", date_str)
-
-    # Replace day placeholders
-    res = res.replace("{day}", day_str).replace("[day]", day_str)
-    res = res.replace("{DAY}", day_str).replace("[DAY]", day_str)
-
-    # Replace link placeholders
-    if combined_link:
-        res = res.replace("{link}", combined_link).replace("[link]", combined_link)
-        res = res.replace("{LINK}", combined_link).replace("[LINK]", combined_link)
-    else:
-        # Fallback safety: do not leave dangling pointer arrows if link was unexpectedly empty
-        res = res.replace("{link}", "").replace("[link]", "")
-        res = res.replace("{LINK}", "").replace("[LINK]", "")
-        res = re.sub(r'(\n|^)[^\n]*?(انضم|ادخل|الرابط|للتفاصيل|رابط الانضمام|تابع|الدخول)[^\n]*?👇[^\n]*', '', res)
-
-    # Replace extra link placeholders
-    if extra_link:
-        res = res.replace("{extra_link}", safe_extra).replace("[extra_link]", safe_extra)
-        res = res.replace("{extra_target_link}", safe_extra).replace("[extra_target_link]", safe_extra)
-
-    # Safe markdown conversions:
-    # Bold **text** -> <b>text</b>
-    res = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', res)
-    # Monospace `code` -> <code>code</code>
-    res = re.sub(r'`([^`\n]+)`', r'<code>\1</code>', res)
-    # Blockquotes with >
-    if '\n>' in res or res.startswith('>'):
-        lines = res.split('\n')
-        new_lines = []
-        quote_acc = []
-        for line in lines:
-            if line.startswith('>') or line.startswith('&gt;'):
-                clean_q = line[5:] if line.startswith('&gt; ') else (line[4:] if line.startswith('&gt;') else (line[2:] if line.startswith('> ') else line[1:]))
-                quote_acc.append(clean_q)
-            else:
-                if quote_acc:
-                    new_lines.append(f"<blockquote>{chr(10).join(quote_acc)}</blockquote>")
-                    quote_acc = []
-                new_lines.append(line)
-        if quote_acc:
-            new_lines.append(f"<blockquote>{chr(10).join(quote_acc)}</blockquote>")
-        res = '\n'.join(new_lines)
-
-    lower_tmpl = template.lower()
-    has_link = ("{link}" in lower_tmpl or "[link]" in lower_tmpl)
-
-    if not has_link and link:
-        res = res + f"\n\n{combined_link}"
-
-    return res
+    from ad_selection_engine import render_ad_template
+    return render_ad_template(
+        template=template,
+        title=title,
+        link=link,
+        extra_link=extra_link,
+        members_count=members_count,
+        publishing_channel_name=publishing_channel_name,
+        publishing_channel_topic=publishing_channel_topic,
+        publishing_channel_category=publishing_channel_category,
+        offer=offer,
+        event=event,
+        milestone=milestone,
+        is_user_template=is_user_template,
+        enforce_limits=enforce_limits,
+    )
 
 
 web_task_progress_msgs: Dict[Tuple[int, int], int] = {}
@@ -1503,18 +1372,25 @@ async def reply_long_message(message: Message, text_lines: List[str]):
             logger.error(f"Error sending final chunk in reply_long_message: {e}")
 
 async def get_formatted_ad_message(
-    session, 
-    tenant_id: int, 
-    target_title: str, 
-    target_link: str, 
+    session,
+    tenant_id: int,
+    target_title: str,
+    target_link: str,
     extra_link: Optional[str] = None,
     members_count: Optional[int] = None,
     template_index: Optional[int] = None,
-    target_chat_id: Optional[int] = None
+    target_chat_id: Optional[int] = None,
+    publishing_chat_id: Optional[int] = None,
+    publishing_channel_title: Optional[str] = None,
+    publishing_channel_description: Optional[str] = None,
+    campaign_context: Optional[Dict[str, Any]] = None,
+    client: Any = None,
 ) -> str:
     try:
+        from ad_selection_engine import ad_selector
+
         pool = []
-        # 1. First priority (أولوية عليا): Custom templates assigned specifically to this channel
+        # 1. First priority (أولوية عليا): Custom templates assigned specifically to this destination channel
         if target_chat_id:
             try:
                 cached_custom = await get_channel_custom_templates_cache(tenant_id, target_chat_id)
@@ -1527,45 +1403,51 @@ async def get_formatted_ad_message(
                         await save_channel_custom_templates_cache(tenant_id, target_chat_id, db_custom)
             except Exception as ce:
                 logger.debug(f"Failed to check channel custom templates for tenant {tenant_id}, channel {target_chat_id}: {ce}")
-        
-        # 2. Second priority (الحالة العامة): General templates from user's library, or Modular Permutation Engine
+
+        # 2. Second priority (الحالة العامة): General templates from user's library
         if not pool:
             db_templates = await get_active_templates_for_tenant(session, telegram_account_id=tenant_id)
             if db_templates and len(db_templates) > 0:
                 pool = db_templates
-            else:
-                # Use the Modular Permutation Engine for dynamic, non-repetitive ads (220,000+ permutations)
-                try:
-                    from permutation_ad_engine import permutation_engine
-                    idx_val = template_index if template_index is not None else random.randint(1, 999999)
-                    seed = (tenant_id * 10007) + (idx_val * 7919) + int(time.time() / 1800)
-                    chosen_template = permutation_engine.generate_raw_template(seed=seed)
-                except Exception as pe_err:
-                    logger.debug(f"Permutation engine fallback to DEFAULT_TEMPLATES: {pe_err}")
-                    chosen_template = random.choice(DEFAULT_TEMPLATES)
-                
-                return format_user_template(
-                    chosen_template, 
-                    target_title, 
-                    target_link, 
-                    extra_link=extra_link,
-                    members_count=members_count
-                )
 
-        if template_index is not None and len(pool) > 0:
-            chosen_template = pool[template_index % len(pool)]
-        else:
-            chosen_template = random.choice(pool)
-        return format_user_template(
-            chosen_template, 
-            target_title, 
-            target_link, 
+        if pool:
+            return await ad_selector.select_and_format_from_user_pool(
+                session=session,
+                tenant_id=tenant_id,
+                user_templates=pool,
+                destination_name=target_title,
+                target_link=target_link,
+                extra_link=extra_link,
+                members_count=members_count,
+                publishing_chat_id=publishing_chat_id,
+                publishing_channel_title=publishing_channel_title,
+                destination_chat_id=target_chat_id,
+                template_index=template_index,
+                enforce_limits=True,
+                client=client,
+            )
+
+        # 3. Third priority: Intelligent Context-Aware Built-in Template Engine (171+ templates)
+        rendered_ad, _ = await ad_selector.select_and_format_builtin(
+            session=session,
+            tenant_id=tenant_id,
+            destination_name=target_title,
+            target_link=target_link,
             extra_link=extra_link,
-            members_count=members_count
+            members_count=members_count,
+            publishing_chat_id=publishing_chat_id,
+            publishing_channel_title=publishing_channel_title,
+            publishing_channel_description=publishing_channel_description,
+            destination_chat_id=target_chat_id,
+            campaign_context=campaign_context,
+            client=client,
+            template_index=template_index,
         )
+        return rendered_ad
     except Exception as e:
         logger.error(f"Error in templates engine: {e}")
-        base_text = f"📢 تابعوا شات {target_title} من هنا:\n{target_link}"
+        short_dest = shorten_entity_name(target_title, max_words=3, max_chars=24) or "القناة"
+        base_text = f"لو بتتابع السوق، تقدر تشوف محتوى {short_dest} من هنا\n{target_link}"
         if extra_link:
             extra_items = [it.strip() for it in str(extra_link).strip().splitlines() if it.strip()]
             if extra_items:
@@ -2723,10 +2605,15 @@ async def run_timed_post_logic(
                             ad_text = await get_formatted_ad_message(
                                 db_session, tenant_id, promo_title, promo_link,
                                 template_index=success_count,
-                                target_chat_id=promo_chat_id
+                                target_chat_id=promo_chat_id,
+                                publishing_chat_id=host_chat_id,
+                                client=client,
                             )
                     else:
-                        ad_text = format_user_template(ad_text_custom, promo_title, promo_link)
+                        ad_text = format_user_template(
+                            ad_text_custom, promo_title, promo_link,
+                            enforce_limits=True,
+                        )
                         
                     # Pre-publish safety cleanup
                     async with AsyncSessionLocal() as clean_session:
@@ -3038,10 +2925,19 @@ async def run_single_campaign_logic(tenant_id: int, client: Client, target_link:
                         ad_text = await get_formatted_ad_message(
                             db_session, tenant_id, promoted_title, target_link,
                             members_count=ch_members, template_index=ch_idx,
-                            target_chat_id=primary_target_chat_id
+                            target_chat_id=primary_target_chat_id,
+                            publishing_chat_id=cid,
+                            publishing_channel_title=ch.get("title"),
+                            publishing_channel_description=ch.get("description") or ch.get("about"),
+                            client=client,
                         )
                     else:
-                        ad_text = format_user_template(ad_text_custom, promoted_title, target_link, members_count=ch_members)
+                        ad_text = format_user_template(
+                            ad_text_custom, promoted_title, target_link,
+                            members_count=ch_members,
+                            publishing_channel_name=ch.get("title"),
+                            enforce_limits=True,
+                        )
                     
                     # Pre-publish safety cleanup
                     await delete_active_ads_in_channel(db_session, client, tenant_id, cid)
@@ -3768,7 +3664,11 @@ async def run_bulk_campaign_logic(
                                     extra_link=extra_target_link,
                                     members_count=ch_members,
                                     template_index=ch_idx,
-                                    target_chat_id=target_id
+                                    target_chat_id=target_id,
+                                    publishing_chat_id=cid,
+                                    publishing_channel_title=ch.get("title"),
+                                    publishing_channel_description=ch.get("description") or ch.get("about"),
+                                    client=client,
                                 )
                             else:
                                 ad_body = format_user_template(
@@ -3776,7 +3676,9 @@ async def run_bulk_campaign_logic(
                                     target_title, 
                                     target_link, 
                                     extra_link=extra_target_link,
-                                    members_count=ch_members
+                                    members_count=ch_members,
+                                    publishing_channel_name=ch.get("title"),
+                                    enforce_limits=True,
                                 )
                         
                         if await redis_client.get(f"tenant:{tenant_id}:campaign_global_pause"):
@@ -6872,7 +6774,17 @@ async def run_wave_execution(
         else:
             try:
                 async with AsyncSessionLocal() as session:
-                    body_a = await get_formatted_ad_message(session, tenant_id, ch_b.get("title", "Channel"), link_b, target_chat_id=ch_b["id"])
+                    body_a = await get_formatted_ad_message(
+                        session,
+                        tenant_id,
+                        ch_b.get("title", "Channel"),
+                        link_b,
+                        target_chat_id=ch_b["id"],
+                        publishing_chat_id=ch_a["id"],
+                        publishing_channel_title=ch_a.get("title"),
+                        publishing_channel_description=ch_a.get("description") or ch_a.get("about"),
+                        client=client,
+                    )
                 
                 if await is_rate_limited(tenant_id, 12, 60):
                     await asyncio.sleep(15)
@@ -6979,7 +6891,17 @@ async def run_wave_execution(
         else:
             try:
                 async with AsyncSessionLocal() as session:
-                    body_b = await get_formatted_ad_message(session, tenant_id, ch_a.get("title", "Channel"), link_a, target_chat_id=ch_a["id"])
+                    body_b = await get_formatted_ad_message(
+                        session,
+                        tenant_id,
+                        ch_a.get("title", "Channel"),
+                        link_a,
+                        target_chat_id=ch_a["id"],
+                        publishing_chat_id=ch_b["id"],
+                        publishing_channel_title=ch_b.get("title"),
+                        publishing_channel_description=ch_b.get("description") or ch_b.get("about"),
+                        client=client,
+                    )
                 
                 if await is_rate_limited(tenant_id, 12, 60):
                     await asyncio.sleep(15)

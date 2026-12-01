@@ -268,3 +268,84 @@ async def clear_channel_custom_templates_cache(telegram_account_id: int, channel
         return False
 
 
+# ==========================================
+# 5. كاش سياق القنوات وسجل عدم التكرار (Channel Context & Anti-Repetition Cache)
+# ==========================================
+
+CHANNEL_CONTEXT_CACHE_TTL = int(os.getenv("CHANNEL_CONTEXT_CACHE_TTL", 21600))  # 6 ساعات
+AD_HISTORY_CACHE_TTL = int(os.getenv("AD_HISTORY_CACHE_TTL", 604800))  # 7 أيام
+
+
+async def save_channel_context_cache(
+    telegram_account_id: int,
+    chat_id: int,
+    context_data: dict,
+    ttl: int = CHANNEL_CONTEXT_CACHE_TTL,
+) -> bool:
+    """Cache extracted publishing-channel intelligence context per tenant and chat."""
+    key = f"tenant:{telegram_account_id}:channel_ctx:{chat_id}"
+    try:
+        await redis_client.set(key, json.dumps(context_data, ensure_ascii=False), ex=ttl)
+        return True
+    except Exception as e:
+        logger.debug(f"Failed to save channel context cache for tenant {telegram_account_id}, chat {chat_id}: {e}")
+        return False
+
+
+async def get_channel_context_cache(telegram_account_id: int, chat_id: int) -> Optional[dict]:
+    """Retrieve cached publishing-channel intelligence context if not expired."""
+    key = f"tenant:{telegram_account_id}:channel_ctx:{chat_id}"
+    try:
+        data = await redis_client.get(key)
+        if data:
+            return json.loads(data)
+        return None
+    except Exception as e:
+        logger.debug(f"Failed to read channel context cache for tenant {telegram_account_id}, chat {chat_id}: {e}")
+        return None
+
+
+async def append_channel_ad_history_cache(
+    telegram_account_id: int,
+    publishing_channel_id: int,
+    entry: dict,
+    max_items: int = 30,
+    ttl: int = AD_HISTORY_CACHE_TTL,
+) -> bool:
+    """Push a recent ad record into a bounded per-tenant per-channel Redis list."""
+    key = f"tenant:{telegram_account_id}:ad_hist:{publishing_channel_id}"
+    try:
+        payload = json.dumps(entry, ensure_ascii=False)
+        async with redis_client.pipeline(transaction=False) as pipe:
+            pipe.lpush(key, payload)
+            pipe.ltrim(key, 0, max_items - 1)
+            pipe.expire(key, ttl)
+            await pipe.execute()
+        return True
+    except Exception as e:
+        logger.debug(f"Failed to append ad history cache for tenant {telegram_account_id}, chat {publishing_channel_id}: {e}")
+        return False
+
+
+async def get_channel_ad_history_cache(
+    telegram_account_id: int,
+    publishing_channel_id: int,
+    limit: int = 25,
+) -> List[dict]:
+    """Retrieve recent ad publication history for a publishing channel."""
+    key = f"tenant:{telegram_account_id}:ad_hist:{publishing_channel_id}"
+    try:
+        raw_items = await redis_client.lrange(key, 0, max(0, limit - 1))
+        parsed: List[dict] = []
+        for item in raw_items or []:
+            try:
+                parsed.append(json.loads(item))
+            except Exception:
+                continue
+        return parsed
+    except Exception as e:
+        logger.debug(f"Failed to read ad history cache for tenant {telegram_account_id}, chat {publishing_channel_id}: {e}")
+        return []
+
+
+
