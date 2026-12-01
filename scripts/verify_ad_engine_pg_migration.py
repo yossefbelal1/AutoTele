@@ -19,20 +19,70 @@ Verifies:
 import asyncio
 import os
 import sys
+import urllib.parse
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+FORBIDDEN_DB_NAMES = frozenset({
+    "ad_exchange",
+    "ad_exchange_staging",
+    "postgres",
+    "saas_db",
+    "template0",
+    "template1",
+})
+ALLOWED_DB_PREFIXES = ("test_", "isolated_")
+
 
 def _assert_isolated_db_url() -> str:
-    url = os.getenv("DATABASE_URL", "")
-    if not url or "postgresql" not in url:
+    if os.getenv("ALLOW_ISOLATED_MIGRATION_TEST", "").strip() != "1":
+        raise RuntimeError(
+            "SAFETY BLOCK: ALLOW_ISOLATED_MIGRATION_TEST=1 is required to run migration verification."
+        )
+
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url:
         raise RuntimeError("DATABASE_URL must point to an isolated PostgreSQL test database.")
-    if "postgres_db" in url or url.endswith("/ad_exchange"):
-        raise RuntimeError("SAFETY BLOCK: Refusing to run migration verifier against production DB URL.")
+
+    parsed = urllib.parse.urlparse(url)
+    if not parsed.scheme.startswith("postgresql") or not parsed.hostname:
+        raise RuntimeError("DATABASE_URL must be a valid PostgreSQL connection URL.")
+
+    db_name = parsed.path.lstrip("/").split("/")[0]
+    if not db_name:
+        raise RuntimeError("DATABASE_URL must specify an explicit database name.")
+
+    if db_name.lower() in FORBIDDEN_DB_NAMES:
+        raise RuntimeError(
+            f"SAFETY BLOCK: Refusing to run migration verifier against protected database {db_name!r}."
+        )
+
+    if not db_name.startswith(ALLOWED_DB_PREFIXES):
+        raise RuntimeError(
+            f"SAFETY BLOCK: Database name {db_name!r} must start with 'test_' or 'isolated_'."
+        )
+
     return url
+
+
+async def _assert_empty_public_schema(conn) -> None:
+    existing_tables = (
+        await conn.execute(
+            text(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = 'public'"
+            )
+        )
+    ).scalars().all()
+    if existing_tables:
+        preview = ", ".join(str(t) for t in existing_tables[:10])
+        raise RuntimeError(
+            f"SAFETY BLOCK: public schema must have 0 tables before seeding "
+            f"(found {len(existing_tables)}: {preview}). Use a fresh empty test database."
+        )
 
 
 async def run_verification():
@@ -63,10 +113,9 @@ async def run_verification():
     _LOCAL_JOIN_DEDUP.clear()
     _LOCAL_REALTIME_JOIN_COUNTER.clear()
 
-    # 1. Start from clean empty schema and simulate legacy pre-migration schema
+    # 1. Verify public schema has 0 tables before seeding legacy pre-migration schema
     async with async_engine.begin() as conn:
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
+        await _assert_empty_public_schema(conn)
         await conn.execute(text("""
             CREATE TABLE users (
                 id SERIAL PRIMARY KEY,
@@ -273,6 +322,14 @@ async def run_verification():
         rem_t20 = (await session.execute(text("SELECT COUNT(*) FROM ad_publication_history WHERE telegram_account_id = 20"))).scalar_one()
         assert rem_t10 == 0 and rem_t20 == 1
     print("[6/6] Foreign key CASCADE & cross-tenant integrity verified.")
+
+    if os.getenv("CLEANUP_ISOLATED_TEST_TABLES", "").strip() == "1":
+        from db_manager import Base
+
+        async with async_engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+        print("[CLEANUP] Isolated test tables dropped via Base.metadata.drop_all.")
+
     await async_engine.dispose()
     print("[MIGRATION TEST] ALL POSTGRESQL CHECKS PASSED.")
 

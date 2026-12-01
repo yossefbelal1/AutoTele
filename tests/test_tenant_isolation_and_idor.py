@@ -128,14 +128,22 @@ class TestTenantIsolationAndIDOR:
             challenge_token="valid_challenge_token_format",
             otp_code="BYPASS_TEST_2026"
         )
+        mock_request = MagicMock()
+        mock_request.client.host = "203.0.113.10"
+        mock_request.headers = {}
 
-        with patch("main_api.jwt.decode", return_value={"sub": 1, "scope": "admin_2fa_pending"}), \
-             patch("main_api.redis_client.get", new_callable=AsyncMock, return_value="123456"):
+        with patch("main_api.is_key_rate_limited", new_callable=AsyncMock, return_value=False) as mock_rl, \
+             patch("main_api.jwt.decode", return_value={"sub": 1, "scope": "admin_2fa_pending"}), \
+             patch("main_api.redis_client.get", new_callable=AsyncMock, return_value="123456"), \
+             patch("main_api.redis_client.incr", new_callable=AsyncMock, return_value=1) as mock_incr, \
+             patch("main_api.redis_client.delete", new_callable=AsyncMock):
 
             with pytest.raises(HTTPException) as exc_info:
-                await admin_verify_otp(req)
-            
+                await admin_verify_otp(req, mock_request)
+
             assert exc_info.value.status_code == 400
+            mock_rl.assert_awaited_once()
+            mock_incr.assert_awaited_once_with("admin_otp_fail:1")
 
     async def test_non_admin_cannot_access_admin_dependencies(self):
         """Regular users are blocked from check_admin_user."""

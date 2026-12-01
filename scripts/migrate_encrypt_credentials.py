@@ -65,6 +65,32 @@ def transform_value(raw_val: str, source_cipher: Fernet, target_cipher: Fernet) 
     new_token = target_cipher.encrypt(raw_val.encode("utf-8")).decode("utf-8")
     return new_token, True
 
+async def verify_no_plaintext_credentials(factory, target_cipher: Fernet) -> None:
+    """Re-read committed rows and raise RuntimeError if any non-empty credential is unencrypted or undecryptable."""
+    checks = [
+        ("telegram_accounts", "SELECT id, api_hash, proxy_password, string_session FROM telegram_accounts", ("api_hash", "proxy_password", "string_session")),
+        ("users", "SELECT id, proxy_password FROM users", ("proxy_password",)),
+    ]
+    async with factory() as verify_session:
+        for table_name, query, columns in checks:
+            rows = (await verify_session.execute(text(query))).mappings().all()
+            for row in rows:
+                for col in columns:
+                    val = row[col]
+                    if not val:
+                        continue
+                    if not isinstance(val, str) or not val.startswith("gAAAAA"):
+                        raise RuntimeError(
+                            f"Post-migration verification failed: plaintext credential remains in {table_name}.{col} (id={row['id']})."
+                        )
+                    try:
+                        target_cipher.decrypt(val.encode("utf-8"))
+                    except InvalidToken as exc:
+                        raise RuntimeError(
+                            f"Post-migration verification failed: credential in {table_name}.{col} (id={row['id']}) failed decryption with target key."
+                        ) from exc
+
+
 async def run_migration(dry_run: bool = False, session_factory=None) -> Dict[str, Any]:
     source_cipher, target_cipher = get_ciphers()
     is_rotation = source_cipher != target_cipher
@@ -77,6 +103,7 @@ async def run_migration(dry_run: bool = False, session_factory=None) -> Dict[str
         "users_updated": 0,
         "is_rotation": is_rotation,
         "dry_run": dry_run,
+        "verified": False,
         "success": False
     }
 
@@ -105,7 +132,7 @@ async def run_migration(dry_run: bool = False, session_factory=None) -> Dict[str
                     new_val, changed = transform_value(row["proxy_password"], source_cipher, target_cipher)
                     if changed:
                         updates["proxy_password"] = new_val
-                if row["string_session"] and is_rotation:
+                if row["string_session"]:
                     new_val, changed = transform_value(row["string_session"], source_cipher, target_cipher)
                     if changed:
                         updates["string_session"] = new_val
@@ -143,6 +170,11 @@ async def run_migration(dry_run: bool = False, session_factory=None) -> Dict[str
                 logger.info(f"[*] Dry run completed. Changes found: {stats['accounts_updated']} accounts, {stats['users_updated']} users. DB intact.")
             else:
                 logger.info(f"[+] Migration committed successfully. Updated: {stats['accounts_updated']} accounts, {stats['users_updated']} users.")
+
+    if not dry_run:
+        await verify_no_plaintext_credentials(factory, target_cipher)
+        stats["verified"] = True
+        logger.info("[+] Post-migration verification passed: zero non-empty plaintext credentials remain.")
 
     stats["success"] = True
     return stats

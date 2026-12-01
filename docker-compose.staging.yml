@@ -1,12 +1,11 @@
 # AutoTele SaaS - Staging Environment Docker Compose
 services:
   staging_fastapi_api:
-    image: new_bot-fastapi_api:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: autotele-staging-fastapi:${DEPLOY_COMMIT_TAG:-staging}
     container_name: staging_fastapi_api
-    volumes:
-      - ./main_api.py:/app/main_api.py:ro
-      - ./db_manager.py:/app/db_manager.py:ro
-      - ./cache_manager.py:/app/cache_manager.py:ro
     command: uvicorn main_api:app --host 0.0.0.0 --port 8000
     ports:
       - "127.0.0.1:8005:8000"
@@ -22,6 +21,8 @@ services:
       - STATUS_BOT_USERNAME=${STATUS_BOT_USERNAME:-AutoTeleStatusBot}
       - PROXY_POOL=[]
       - DEFAULT_PROXY_PORT=50101
+      - DEPLOY_COMMIT_TAG=${DEPLOY_COMMIT_TAG:-staging}
+      - DEPLOY_COMMIT_SHA=${DEPLOY_COMMIT_SHA:-unknown}
     networks:
       - teleauto_internal_network
     restart: always
@@ -31,7 +32,10 @@ services:
       - /tmp
 
   staging_core_worker:
-    image: new_bot-core_worker:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: autotele-staging-worker:${DEPLOY_COMMIT_TAG:-staging}
     container_name: staging_core_worker
     command: python worker.py
     environment:
@@ -41,10 +45,8 @@ services:
       - PYTHONUNBUFFERED=1
       - STATUS_BOT_TOKEN=${STATUS_BOT_TOKEN}
       - STATUS_BOT_USERNAME=${STATUS_BOT_USERNAME:-AutoTeleStatusBot}
-    volumes:
-      - ./worker.py:/app/worker.py:ro
-      - ./db_manager.py:/app/db_manager.py:ro
-      - ./cache_manager.py:/app/cache_manager.py:ro
+      - DEPLOY_COMMIT_TAG=${DEPLOY_COMMIT_TAG:-staging}
+      - DEPLOY_COMMIT_SHA=${DEPLOY_COMMIT_SHA:-unknown}
     networks:
       - teleauto_internal_network
     restart: always

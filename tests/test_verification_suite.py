@@ -45,7 +45,7 @@ def test_encrypted_text_strict_no_plaintext_fallback():
 # 2. TEST MIGRATION ENGINE ON SYNTHETIC DB (Item 3)
 # ==============================================================================
 @pytest.mark.asyncio
-async def test_migration_engine_synthetic_db():
+async def test_migration_engine_synthetic_db(monkeypatch):
     """Test credential migration and key rotation on isolated synthetic database."""
     from scripts.migrate_encrypt_credentials import run_migration
     from db_manager import Base, User, TelegramAccount
@@ -81,34 +81,134 @@ async def test_migration_engine_synthetic_db():
         })
         await session.commit()
 
-    os.environ["OLD_SESSION_ENCRYPTION_KEY"] = old_key
-    os.environ["SESSION_ENCRYPTION_KEY"] = new_key
+    monkeypatch.setenv("OLD_SESSION_ENCRYPTION_KEY", old_key)
+    monkeypatch.setenv("SESSION_ENCRYPTION_KEY", new_key)
 
     # Dry Run
     stats_dry = await run_migration(dry_run=True, session_factory=async_session)
     assert stats_dry["success"] is True
+    assert stats_dry["verified"] is False
+    assert stats_dry["is_rotation"] is True
     assert stats_dry["accounts_updated"] == 2
     assert stats_dry["users_updated"] == 2
 
     # Real Run
     stats_real = await run_migration(dry_run=False, session_factory=async_session)
     assert stats_real["success"] is True
+    assert stats_real["verified"] is True
+    assert stats_real["is_rotation"] is True
     assert stats_real["accounts_updated"] == 2
     assert stats_real["users_updated"] == 2
 
     # Verification: Read physical database values
     async with async_session() as session:
-        acc_rows = (await session.execute(text("SELECT id, api_hash, proxy_password FROM telegram_accounts"))).mappings().all()
+        acc_rows = (await session.execute(text("SELECT id, api_hash, proxy_password, string_session FROM telegram_accounts"))).mappings().all()
         for r in acc_rows:
             if r["api_hash"]:
                 assert r["api_hash"].startswith("gAAAAA")
                 assert cipher_new.decrypt(r["api_hash"].encode()).decode() in ["plain_api_hash_1", "old_api_hash_2"]
+            if r["proxy_password"]:
+                assert r["proxy_password"].startswith("gAAAAA")
+                assert cipher_new.decrypt(r["proxy_password"].encode()).decode() == "plain_proxy_pass_1"
+            if r["string_session"]:
+                assert r["string_session"].startswith("gAAAAA")
+                assert cipher_new.decrypt(r["string_session"].encode()).decode() in ["plain_sess_1", "old_sess_2"]
 
         user_rows = (await session.execute(text("SELECT id, proxy_password FROM users"))).mappings().all()
         for u in user_rows:
             if u["proxy_password"]:
                 assert u["proxy_password"].startswith("gAAAAA")
                 assert cipher_new.decrypt(u["proxy_password"].encode()).decode() in ["plaintext_pass_1", "old_encrypted_pass", "already_new_pass"]
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_migration_engine_without_old_key_encrypts_string_session(monkeypatch):
+    """Verify string_session and credentials encrypt without OLD_SESSION_ENCRYPTION_KEY and post-check enforces zero plaintext."""
+    from scripts.migrate_encrypt_credentials import run_migration, verify_no_plaintext_credentials
+    from db_manager import Base, User, TelegramAccount
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async_session = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+    enc_key = Fernet.generate_key().decode()
+    cipher = Fernet(enc_key.encode())
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with async_session() as session:
+        u1 = User(id=1, email="plain@test.com", password_hash="hash1")
+        u2 = User(id=2, email="enc@test.com", password_hash="hash2")
+        acc1 = TelegramAccount(id=1, user_id=1, phone="+1111", api_id=12345, api_hash="d", string_session="d", status="active")
+        acc2 = TelegramAccount(id=2, user_id=2, phone="+2222", api_id=12345, api_hash="d", string_session="d", status="active")
+        session.add_all([u1, u2, acc1, acc2])
+        await session.commit()
+
+    async with async_session() as session:
+        await session.execute(text("UPDATE users SET proxy_password = 'plain_user_proxy' WHERE id = 1"))
+        await session.execute(text("UPDATE users SET proxy_password = :p WHERE id = 2"), {"p": cipher.encrypt(b"already_enc_user_proxy").decode()})
+        await session.execute(text(
+            "UPDATE telegram_accounts SET api_hash = 'plain_api_hash', proxy_password = 'plain_acc_proxy', string_session = 'plain_string_session_value' WHERE id = 1"
+        ))
+        await session.execute(text(
+            "UPDATE telegram_accounts SET api_hash = :h, proxy_password = NULL, string_session = :s WHERE id = 2"
+        ), {
+            "h": cipher.encrypt(b"already_enc_hash").decode(),
+            "s": cipher.encrypt(b"already_enc_session").decode(),
+        })
+        await session.commit()
+
+    monkeypatch.delenv("OLD_SESSION_ENCRYPTION_KEY", raising=False)
+    monkeypatch.setenv("SESSION_ENCRYPTION_KEY", enc_key)
+
+    # Dry run must detect pending updates without mutating plaintext rows
+    stats_dry = await run_migration(dry_run=True, session_factory=async_session)
+    assert stats_dry["success"] is True
+    assert stats_dry["is_rotation"] is False
+    assert stats_dry["verified"] is False
+    assert stats_dry["accounts_updated"] == 1
+    assert stats_dry["users_updated"] == 1
+
+    async with async_session() as session:
+        raw_acc1 = (await session.execute(text("SELECT string_session FROM telegram_accounts WHERE id = 1"))).scalar_one()
+        assert raw_acc1 == "plain_string_session_value"
+
+    # Real run must encrypt string_session even with is_rotation == False and pass post-migration verification
+    stats_real = await run_migration(dry_run=False, session_factory=async_session)
+    assert stats_real["success"] is True
+    assert stats_real["is_rotation"] is False
+    assert stats_real["verified"] is True
+    assert stats_real["accounts_updated"] == 1
+    assert stats_real["users_updated"] == 1
+
+    async with async_session() as session:
+        acc_rows = (await session.execute(text("SELECT id, api_hash, proxy_password, string_session FROM telegram_accounts"))).mappings().all()
+        for r in acc_rows:
+            if r["api_hash"]:
+                assert r["api_hash"].startswith("gAAAAA")
+                assert cipher.decrypt(r["api_hash"].encode()).decode() in ["plain_api_hash", "already_enc_hash"]
+            if r["proxy_password"]:
+                assert r["proxy_password"].startswith("gAAAAA")
+                assert cipher.decrypt(r["proxy_password"].encode()).decode() == "plain_acc_proxy"
+            if r["string_session"]:
+                assert r["string_session"].startswith("gAAAAA")
+                assert cipher.decrypt(r["string_session"].encode()).decode() in ["plain_string_session_value", "already_enc_session"]
+
+        user_rows = (await session.execute(text("SELECT id, proxy_password FROM users"))).mappings().all()
+        for u in user_rows:
+            if u["proxy_password"]:
+                assert u["proxy_password"].startswith("gAAAAA")
+                assert cipher.decrypt(u["proxy_password"].encode()).decode() in ["plain_user_proxy", "already_enc_user_proxy"]
+
+    # Post-migration verification must fail loudly if plaintext remains
+    async with async_session() as session:
+        await session.execute(text("UPDATE telegram_accounts SET string_session = 'leaked_plaintext_session' WHERE id = 1"))
+        await session.commit()
+
+    with pytest.raises(RuntimeError, match="plaintext credential remains"):
+        await verify_no_plaintext_credentials(async_session, cipher)
 
     await engine.dispose()
 
