@@ -10,13 +10,17 @@
   <base href="/">
   <link rel="manifest" href="/manifest.json">
   
-  <!-- Google Fonts: Cairo & Tajawal -->
+  <!-- Google Fonts: Cairo, IBM Plex Sans Arabic, Tajawal & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&family=Tajawal:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Tajawal:wght@400;500;700;900&display=swap" rel="stylesheet">
   
-  <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="/style.css?v=6.4.0">
+  <!-- CSS Stylesheets -->
+  <link rel="stylesheet" href="/style.css?v=7.0.0">
+  <link rel="stylesheet" href="/admin-dashboard.css?v=7.0.0">
+
+  <!-- Chart.js Analytics Engine -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js" defer></script>
 </head>
 <body class="admin-body">
 
@@ -28,14 +32,16 @@
        ========================================== -->
   <div id="auth-view" class="view-container">
     <div class="auth-card">
-      <div class="auth-logo">
-        <svg viewBox="0 0 24 24" width="60" height="60" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="12" cy="12" r="12" fill="#e11d48"/>
-          <path d="M12 7v5l3 3" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
-        </svg>
+      <div class="brand-header">
+        <div class="auth-shield-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <h2>AutoTele Command Center</h2>
+        <p class="subtitle">بوابة الإدارة المركزية — التحقق الثنائي 2FA إلزامي للدخول</p>
       </div>
-      <h2 class="auth-title">بوابة المشرفين المؤمّنة</h2>
-      <p class="auth-subtitle">المصادقة الثنائية 2FA مطلوبة للوصول إلى خادم النظام</p>
 
       <!-- Step A: Email & Password -->
       <form id="admin-login-form">
@@ -51,20 +57,20 @@
         <!-- Step B: 2FA Input (Shown conditionally) -->
         <div class="input-group hidden" id="group-otp">
           <label for="login-otp">كود التحقق المرسل عبر تليجرام (OTP)</label>
-          <input type="text" id="login-otp" placeholder="••••••" maxlength="6" pattern="[0-9]*" inputmode="numeric" autocomplete="one-time-code" style="text-align: center; font-size: 24px; letter-spacing: 6px; font-family: monospace; font-weight: bold; background: rgba(15, 23, 42, 0.95); border: 2px solid #e11d48;">
+          <input type="text" id="login-otp" class="auth-otp-input" placeholder="••••••" maxlength="6" pattern="[0-9]*" inputmode="numeric" autocomplete="one-time-code">
           <p class="input-hint" id="otp-hint-text">تم إرسال كود التحقق الثنائي إلى حساب التليجرام الخاص بالمشرف المعتمد.</p>
           <div style="text-align: center; margin-top: 6px;">
             <button type="button" id="btn-back-to-credentials" class="hidden" onclick="resetAdminLoginForm()" style="background: none; border: none; color: #94a3b8; font-size: 12.5px; cursor: pointer; text-decoration: underline;">← تعديل البريد أو كلمة المرور</button>
           </div>
         </div>
         
-        <button type="submit" id="btn-login" class="btn btn-primary" style="background: linear-gradient(135deg, #e11d48 0%, #be123c 100%); box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);">
-          <span class="btn-text">تأكيد ومتابعة</span>
+        <button type="submit" id="btn-login" class="btn btn-primary">
+          <span class="btn-text">تأكيد الهوية والمتابعة</span>
           <span class="spinner hidden"></span>
         </button>
       </form>
-      <div class="auth-switch-mode" style="margin-top: 16px; border-top: 1px dashed rgba(255,255,255,0.06); padding-top: 12px; width: 100%; text-align: center;">
-        <a href="/" style="color: #708499; font-weight: normal; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; text-decoration: none;">
+      <div class="security-footer">
+        <a href="/" style="color: #94a3b8; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
           <span>← العودة للرئيسية / Back to Landing</span>
         </a>
       </div>
@@ -179,22 +185,27 @@
     <div class="dashboard-layout app-shell admin-shell">
       
       <!-- Desktop Sidebar Panel -->
-      <aside class="sidebar desktop-sidebar app-sidebar" style="border-left: 1px solid rgba(225, 29, 72, 0.15);">
-        <div class="sidebar-header" style="border-bottom: 1px solid rgba(255, 255, 255, 0.04);">
-          <div class="app-brand" style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.06);">
-            <div style="width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #e11d48, #9f1239); display: flex; align-items: center; justify-content: center; font-size: 20px; box-shadow: 0 4px 12px rgba(225, 29, 72, 0.4);">🛡️</div>
-            <div>
-              <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #fff; letter-spacing: -0.5px;">AutoTele</h3>
-              <span style="font-size: 11px; color: #f43f5e; font-weight: 700;">Admin Control</span>
+      <aside class="sidebar desktop-sidebar app-sidebar">
+        <div class="sidebar-header">
+          <div class="adm-brand-row">
+            <div class="adm-brand-left">
+              <div class="adm-brand-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <div>
+                <h3 class="adm-brand-title">AutoTele</h3>
+                <span class="adm-brand-sub">Enterprise Admin</span>
+              </div>
             </div>
+            <span class="adm-version-tag">v7.0</span>
           </div>
           <div class="user-info">
-            <div class="user-avatar" style="background: #e11d48;">ADMIN</div>
+            <div class="user-avatar" style="background: linear-gradient(135deg, #e11d48, #be123c);">ADM</div>
             <div class="user-meta">
               <h4 id="admin-email-display" class="user-email">admin@domain.com</h4>
               <div style="display: flex; align-items: center; gap: 8px;">
-                <span class="badge" style="background: rgba(225, 29, 72, 0.12); color: #e11d48; border-color: rgba(225, 29, 72, 0.2); font-size: 8px; padding: 1px 6px;">مشرف النظام</span>
-                <span id="btn-logout-mobile" style="color: #f43f5e; font-size: 11px; font-weight: bold; cursor: pointer; text-decoration: underline; -webkit-tap-highlight-color: transparent;">تسجيل خروج</span>
+                <span class="badge" style="background: rgba(225, 29, 72, 0.14); color: #fb7185; border-color: rgba(225, 29, 72, 0.28); font-size: 9.5px; padding: 1px 7px;">مشرف النظام</span>
+                <span id="btn-logout-mobile" style="color: #fb7185; font-size: 11px; font-weight: 700; cursor: pointer; text-decoration: underline; -webkit-tap-highlight-color: transparent;">تسجيل خروج</span>
               </div>
             </div>
           </div>
@@ -202,43 +213,63 @@
 
         <nav class="sidebar-nav">
           <button class="nav-tab active" data-tab="tab-stats" data-route="/admin">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="9" y1="9" x2="21" y2="9"/><line x1="9" y1="15" x2="21" y2="15"/></svg>
-            <span>لوحة التحكم والإحصائيات</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="9" y1="9" x2="21" y2="9"/><line x1="9" y1="15" x2="21" y2="15"/></svg>
+              <span>القيادة والإحصائيات</span>
+            </span>
           </button>
           <button class="nav-tab" data-tab="tab-payments" data-route="/admin/payments">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-            <span>إيصالات التحويل بالكريبتو</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+              <span>إيصالات الكريبتو</span>
+            </span>
+            <span id="nav-badge-payments" class="nav-counter-pill hidden">0</span>
           </button>
           <button class="nav-tab" data-tab="tab-users" data-route="/admin/users">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>إدارة المشتركين</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>إدارة المشتركين</span>
+            </span>
+            <span id="nav-badge-users" class="nav-counter-pill hidden">0</span>
           </button>
           <button class="nav-tab" data-tab="tab-campaigns" data-route="/admin/campaigns">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            <span>مراقبة المهام والحملات الحية 🕹️</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span>الحملات والمهام الحية</span>
+            </span>
+            <span id="nav-badge-campaigns" class="nav-counter-pill hidden">0</span>
           </button>
           <button class="nav-tab" data-tab="tab-broadcast" data-route="/admin/broadcast">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            <span>بث إشعار عام</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span>بث إشعار عام</span>
+            </span>
           </button>
           <button class="nav-tab" data-tab="tab-logs" data-route="/admin/logs">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-            <span>مراقبة السجلات الحية</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span>السجلات الحية</span>
+            </span>
           </button>
           <button class="nav-tab" data-tab="tab-health" data-route="/admin/health">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-            <span>صحة وأداء النظام</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+              <span>صحة وأداء النظام</span>
+            </span>
           </button>
           <button class="nav-tab" data-tab="tab-subscriptions" data-route="/admin/subscriptions">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-            <span>إدارة الاشتراكات والتنبيهات</span>
+            <span class="nav-tab-label-wrap">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+              <span>الاشتراكات والتنبيهات</span>
+            </span>
+            <span id="nav-badge-subs" class="nav-counter-pill hidden">0</span>
           </button>
         </nav>
 
-        <div class="sidebar-footer" style="border-top: 1px solid rgba(255, 255, 255, 0.04);">
+        <div class="sidebar-footer" style="border-top: 1px solid rgba(255, 255, 255, 0.06);">
           <button id="btn-logout" class="btn-logout">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-            <span>تسجيل الخروج الأمن</span>
+            <span>تسجيل الخروج الآمن</span>
           </button>
         </div>
       </aside>
@@ -249,29 +280,45 @@
         <!-- Desktop Sticky Topbar -->
         <header class="app-topbar desktop-topbar admin-desktop-topbar">
           <div class="topbar-left" style="display: flex; align-items: center; gap: 8px;">
-            <span style="color: #94a3b8; font-size: 13px;">AutoTele</span>
+            <span style="color: #64748b; font-size: 12.5px; font-weight: 700;">AutoTele</span>
             <span style="color: #475569; font-size: 12px;">/</span>
-            <span style="color: #f43f5e; font-size: 13px; font-weight: 700;">🛡️ الإدارة المركزية</span>
+            <span style="color: #fb7185; font-size: 12.5px; font-weight: 700;">الإدارة المركزية</span>
             <span style="color: #475569; font-size: 12px;">/</span>
-            <h2 id="desktop-admin-page-title" style="margin: 0; font-size: 15px; font-weight: 700; color: #fff;">لوحة التحكم والإحصائيات</h2>
+            <h2 id="desktop-admin-page-title" style="margin: 0; font-size: 14.5px; font-weight: 800; color: #f8fafc;">لوحة التحكم والإحصائيات</h2>
           </div>
           
-          <div class="topbar-right" style="display: flex; align-items: center; gap: 12px;">
-            <div id="desktop-server-status-pill" class="engine-status-pill" style="display: flex; align-items: center; gap: 6px; padding: 5px 12px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 20px; font-size: 12px; color: #10b981; font-weight: 600;">
+          <div class="topbar-right" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="adm-sync-meta" title="آخر مزامنة للبيانات">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#38bdf8" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span id="admin-last-sync-label" class="tnum">جاري المزامنة...</span>
+            </span>
+
+            <button type="button" id="btn-toggle-auto-refresh" class="adm-btn-ghost is-active" onclick="toggleAdminAutoRefresh()" title="تفعيل/إيقاف التحديث التلقائي كل 30 ثانية">
+              <span style="width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block;"></span>
+              <span id="auto-refresh-state-label">تحديث تلقائي: 30s</span>
+            </button>
+
+            <div id="desktop-server-status-pill" class="engine-status-pill" style="display: flex; align-items: center; gap: 6px; padding: 5px 11px; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 999px; font-size: 12px; color: #34d399; font-weight: 700;">
               <span style="width: 7px; height: 7px; border-radius: 50%; background: #10b981; display: inline-block; box-shadow: 0 0 8px #10b981;"></span>
               <span>الخادم نشط</span>
             </div>
             
-            <button type="button" class="btn btn-sm" onclick="runSystemDiagnostics()" style="padding: 6px 14px; font-size: 12.5px; border-radius: 8px; font-weight: 700; background: rgba(225, 29, 72, 0.15); color: #f43f5e; border: 1px solid rgba(225, 29, 72, 0.3);">
-              <span>⚡ فحص النظام</span>
+            <button type="button" class="adm-btn-ghost" onclick="runSystemDiagnostics()" style="background: rgba(225, 29, 72, 0.14); color: #fb7185; border-color: rgba(225, 29, 72, 0.32);">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+              <span>فحص النظام</span>
             </button>
 
-            <button type="button" class="btn btn-sm btn-outline" onclick="refreshCurrentAdminTab()" title="تحديث البيانات" style="padding: 6px 12px; font-size: 12.5px; border-radius: 8px; color: #38bdf8; border-color: rgba(56, 189, 248, 0.3); background: rgba(56, 189, 248, 0.08);">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.19"/></svg>
-              <span style="margin-right: 4px;">تحديث</span>
+            <button type="button" id="btn-export-executive-csv" class="adm-btn-ghost" onclick="exportExecutiveSnapshotCSV()" title="تصدير التقرير التنفيذي CSV">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>تصدير CSV</span>
             </button>
 
-            <a href="/app" class="btn btn-sm" style="padding: 6px 14px; font-size: 12.5px; border-radius: 8px; font-weight: 700; background: rgba(255, 255, 255, 0.06); color: #94a3b8; border: 1px solid rgba(255, 255, 255, 0.1); text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+            <button type="button" class="adm-btn-ghost" onclick="refreshCurrentAdminTab()" title="تحديث البيانات" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.3); background: rgba(56, 189, 248, 0.08);">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.19"/></svg>
+              <span>تحديث</span>
+            </button>
+
+            <a href="/app" class="adm-btn-ghost">
               <span>لوحة العميل ←</span>
             </a>
           </div>
@@ -279,14 +326,114 @@
 
         <main class="content-area">
         
-        <!-- Tab A: Stats & Dashboard Home -->
+        <!-- Tab A: Stats & Executive Dashboard Home -->
         <section id="tab-stats" class="tab-panel">
           <div class="panel-header">
-            <h1 class="panel-title">نظرة عامة وإحصائيات النظام الحية</h1>
-            <p class="panel-subtitle">مؤشرات الأداء للمشتركين والعمليات المالية والربط السحابي</p>
+            <div>
+              <h1 class="panel-title">مركز القيادة التنفيذي والتحليلات الحية</h1>
+              <p class="panel-subtitle">مراقبة الإيرادات التقديرية، صحة أسطول التليجرام، كفاءة النشر السحابي، وتنبيهات التشغيل</p>
+            </div>
           </div>
 
-          <!-- Stats Counters Grid -->
+          <!-- Global Interactive Filter Bar -->
+          <div class="adm-filter-bar" role="region" aria-label="تصفية التحليلات التنفيذية">
+            <div class="adm-filter-controls">
+              <div class="adm-select-group">
+                <label for="stats-filter-timeframe">النطاق الزمني:</label>
+                <select id="stats-filter-timeframe" onchange="applyExecutiveDashboardFilters()">
+                  <option value="all">كامل السجل (All Time)</option>
+                  <option value="30d" selected>آخر 30 يوم</option>
+                  <option value="7d">آخر 7 أيام</option>
+                  <option value="today">اليوم فقط</option>
+                </select>
+              </div>
+              <div class="adm-select-group">
+                <label for="stats-filter-plan">الباقة:</label>
+                <select id="stats-filter-plan" onchange="applyExecutiveDashboardFilters()">
+                  <option value="all">كل الباقات</option>
+                  <option value="trial">تجريبية (Trial)</option>
+                  <option value="biweekly">أسبوعين ($20)</option>
+                  <option value="monthly">شهرية ($40)</option>
+                  <option value="half_year">6 شهور ($500)</option>
+                  <option value="yearly">سنوية ($999)</option>
+                </select>
+              </div>
+              <div class="adm-select-group">
+                <label for="stats-filter-status">حالة الحساب:</label>
+                <select id="stats-filter-status" onchange="applyExecutiveDashboardFilters()">
+                  <option value="all">جميع الحالات</option>
+                  <option value="active">نشط فقط</option>
+                  <option value="expired">منتهي</option>
+                  <option value="pending_approval">بانتظار الموافقة</option>
+                </select>
+              </div>
+            </div>
+            <div class="adm-filter-actions">
+              <button type="button" id="btn-reset-stats-filters" class="adm-btn-ghost" onclick="resetExecutiveDashboardFilters()">إعادة ضبط</button>
+              <button type="button" id="btn-export-stats-csv" class="adm-btn-ghost" onclick="exportExecutiveSnapshotCSV()" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.3);">تصدير لقطة CSV</button>
+            </div>
+          </div>
+
+          <!-- Tier-1 Executive KPI Scorecards -->
+          <div class="exec-kpi-grid">
+            <article class="exec-kpi-card tone-emerald">
+              <div class="exec-kpi-top">
+                <span class="exec-kpi-label">قيمة الباقات النشطة المفعّلة</span>
+                <span class="exec-kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                </span>
+              </div>
+              <div id="exec-kpi-active-mrr" class="exec-kpi-value">--</div>
+              <div class="exec-kpi-foot">
+                <span id="exec-kpi-active-mrr-sub">محسوبة من حسابات نشطة مدفوعة</span>
+                <span id="exec-kpi-active-mrr-badge" class="exec-delta-badge up">فعلي</span>
+              </div>
+            </article>
+
+            <article class="exec-kpi-card tone-cyan">
+              <div class="exec-kpi-top">
+                <span class="exec-kpi-label">معدل اعتماد الدفعات (USDT)</span>
+                <span class="exec-kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                </span>
+              </div>
+              <div id="exec-kpi-conversion" class="exec-kpi-value">--%</div>
+              <div class="exec-kpi-foot">
+                <span id="exec-kpi-conversion-sub">إجمالي الإيصالات المعالجة</span>
+                <span id="exec-kpi-conversion-badge" class="exec-delta-badge">--</span>
+              </div>
+            </article>
+
+            <article class="exec-kpi-card tone-amber">
+              <div class="exec-kpi-top">
+                <span class="exec-kpi-label">جاهزية أسطول البوتات السحابية</span>
+                <span class="exec-kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/></svg>
+                </span>
+              </div>
+              <div id="exec-kpi-fleet-uptime" class="exec-kpi-value">--%</div>
+              <div class="exec-kpi-foot">
+                <span id="exec-kpi-fleet-uptime-sub">المحركات النشطة من إجمالي المربوط</span>
+                <span id="exec-kpi-fleet-uptime-badge" class="exec-delta-badge">--</span>
+              </div>
+            </article>
+
+            <article class="exec-kpi-card tone-rose">
+              <div class="exec-kpi-top">
+                <span class="exec-kpi-label">مخاطر الانتهاء والانتظار</span>
+                <span class="exec-kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                </span>
+              </div>
+              <div id="exec-kpi-expiring-risk" class="exec-kpi-value">--</div>
+              <div class="exec-kpi-foot">
+                <span id="exec-kpi-expiring-risk-sub">تنتهي قريباً أو بانتظار المراجعة</span>
+                <span id="exec-kpi-expiring-risk-badge" class="exec-delta-badge warn">مراقبة</span>
+              </div>
+            </article>
+          </div>
+
+          <!-- Tier-2 Operational Metrics Grid (all legacy IDs preserved) -->
           <div class="admin-stats-grid">
             <div class="card stat-mini-card">
               <span class="stat-label">إجمالي المسجلين</span>
@@ -330,38 +477,156 @@
             </div>
           </div>
 
-          <div class="card" style="margin-top: 30px; border-right: 4px solid #e11d48;">
-            <h3 class="card-title" style="border-bottom: none; margin-bottom: 0px; padding-bottom: 0px;">بوابة الإدارة الخلفية للمشروع</h3>
-            <p style="font-size: 13px; color: #708499; margin-top: 10px; line-height: 1.6;">
-              مرحباً بك في لوحة الإدارة المنفصلة والمحميّة. هنا يمكنك فحص وموافقة معاملات الدفع التي يرسلها المشتركون مباشرة لتفعيل حساباتهم فورياً. يمكنك أيضاً تعديل الباقات وتمديد الفترات الزمنية للمستخدمين في أي وقت.
-            </p>
+          <!-- Interactive Charts Suite (Chart.js v4.5.1) -->
+          <div class="adm-charts-grid">
+            <div class="card adm-chart-card">
+              <div class="adm-chart-header">
+                <div>
+                  <h3 class="adm-chart-title">توزيع الباقات والقيمة النشطة</h3>
+                  <p class="adm-chart-subtitle">التوزيع الحقيقي حسب باقة الاشتراك ونطاق التصفية الحالي</p>
+                </div>
+                <div class="adm-chart-toggle" role="group" aria-label="وضع عرض الباقات">
+                  <button type="button" id="btn-plan-mode-count" class="active" onclick="setPlanChartMode('count')">العدد</button>
+                  <button type="button" id="btn-plan-mode-value" onclick="setPlanChartMode('value')">القيمة $</button>
+                </div>
+              </div>
+              <div class="adm-chart-stage">
+                <canvas id="chart-plans-mix" aria-label="توزيع الباقات"></canvas>
+                <div id="empty-chart-plans-mix" class="adm-chart-empty">لا توجد حسابات مطابقة للفلاتر المختارة.</div>
+              </div>
+            </div>
+
+            <div class="card adm-chart-card">
+              <div class="adm-chart-header">
+                <div>
+                  <h3 class="adm-chart-title">الحالة التشغيلية للعملاء والمحركات</h3>
+                  <p class="adm-chart-subtitle">تصنيف المشتركين بين التشغيل الفعلي، الانتظار، الأرشفة، والمشاكل</p>
+                </div>
+              </div>
+              <div class="adm-chart-stage">
+                <canvas id="chart-fleet-status" aria-label="الحالة التشغيلية للعملاء"></canvas>
+                <div id="empty-chart-fleet-status" class="adm-chart-empty">لا توجد بيانات تشغيلية متاحة حالياً.</div>
+              </div>
+            </div>
+
+            <div class="card adm-chart-card">
+              <div class="adm-chart-header">
+                <div>
+                  <h3 class="adm-chart-title">السجل الزمني للدفعات وحملات البث</h3>
+                  <p class="adm-chart-subtitle">إيصالات الكريبتو المقبولة والمعلقة وحملات البث حسب التواريخ الفعلية</p>
+                </div>
+              </div>
+              <div class="adm-chart-stage">
+                <canvas id="chart-activity-timeline" aria-label="النشاط الزمني للدفعات والبث"></canvas>
+                <div id="empty-chart-activity-timeline" class="adm-chart-empty">لا توجد معاملات أو حملات بث في هذا النطاق الزمني.</div>
+              </div>
+            </div>
+
+            <div class="card adm-chart-card">
+              <div class="adm-chart-header">
+                <div>
+                  <h3 class="adm-chart-title">أداء طابور الحملات والمهام</h3>
+                  <p class="adm-chart-subtitle">توزيع مهام النشر الأخيرة (قيد التشغيل، انتظار، مكتملة، متعثرة)</p>
+                </div>
+              </div>
+              <div class="adm-chart-stage">
+                <canvas id="chart-campaigns-health" aria-label="حالة مهام الحملات"></canvas>
+                <div id="empty-chart-campaigns-health" class="adm-chart-empty">لا توجد مهام حملات مسجلة في النافذة الحالية.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Executive Attention Queue & Infrastructure Snapshot -->
+          <div class="adm-insights-row">
+            <div class="card adm-attention-card">
+              <div class="adm-chart-header">
+                <div>
+                  <h3 class="card-title" style="margin: 0; border: none; padding: 0;">أولويات التدخل والمراجعة الفورية</h3>
+                  <p class="adm-chart-subtitle">توليد آلي من البيانات الحية لتوجيه المشرف لأهم المهام الآن</p>
+                </div>
+              </div>
+              <div id="exec-attention-list" class="adm-attention-list">
+                <div class="adm-attention-item">
+                  <div class="adm-attention-meta">
+                    <span class="adm-attention-title">جاري فحص حالة المنصة...</span>
+                    <span class="adm-attention-desc">يتم تجميع بيانات المستخدمين والمدفوعات والاشتراكات</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card adm-infra-snapshot-card">
+              <div class="adm-chart-header">
+                <div>
+                  <h3 class="card-title" style="margin: 0; border: none; padding: 0;">ملخص موارد الخادم والربط</h3>
+                  <p class="adm-chart-subtitle">قراءات فورية من <span class="mono-code">/admin/system-stats</span></p>
+                </div>
+                <button type="button" class="adm-btn-ghost" onclick="navigateAdmin('/admin/health')" style="font-size: 11px; padding: 4px 10px;">التفاصيل ←</button>
+              </div>
+              <div id="exec-infra-snapshot" class="adm-infra-bars">
+                <div>
+                  <div class="adm-infra-row-head"><span>المعالج (CPU)</span><strong id="exec-snap-cpu-val" class="tnum">--%</strong></div>
+                  <div class="adm-infra-track"><div id="exec-snap-cpu-bar" class="adm-infra-fill" style="width: 0%; background: linear-gradient(90deg, #38bdf8, #e11d48);"></div></div>
+                </div>
+                <div>
+                  <div class="adm-infra-row-head"><span>الذاكرة (RAM)</span><strong id="exec-snap-ram-val" class="tnum">--%</strong></div>
+                  <div class="adm-infra-track"><div id="exec-snap-ram-bar" class="adm-infra-fill" style="width: 0%; background: linear-gradient(90deg, #38bdf8, #a78bfa);"></div></div>
+                </div>
+                <div>
+                  <div class="adm-infra-row-head"><span>القرص (Disk)</span><strong id="exec-snap-disk-val" class="tnum">--%</strong></div>
+                  <div class="adm-infra-track"><div id="exec-snap-disk-bar" class="adm-infra-fill" style="width: 0%; background: linear-gradient(90deg, #38bdf8, #10b981);"></div></div>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px;">
+                  <span id="exec-snap-db-pill" class="exec-delta-badge">DB: جاري الفحص</span>
+                  <span id="exec-snap-redis-pill" class="exec-delta-badge">Redis: جاري الفحص</span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
         <!-- Tab B: Crypto Payments List -->
         <section id="tab-payments" class="tab-panel hidden">
           <div class="panel-header">
-            <h1 class="panel-title">إيصالات دفع العملات الرقمية (Crypto Payments)</h1>
-            <p class="panel-subtitle">راجع معاملات الـ USDT المرسلة وقم بقبولها لتفعيل باقة العميل فورياً</p>
+            <div>
+              <h1 class="panel-title">إيصالات دفع العملات الرقمية (Crypto Payments)</h1>
+              <p class="panel-subtitle">راجع معاملات الـ USDT المرسلة وقم بقبولها لتفعيل باقة العميل فورياً</p>
+            </div>
           </div>
 
           <div class="card table-card payments-management-card">
-            <div class="card-header-with-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-              <h3 class="card-title" style="margin: 0; border: none; padding: 0;">قائمة المعاملات المالية الحالية والسابقة</h3>
-              <span id="payments-count-badge" class="badge" style="background: rgba(234, 179, 8, 0.12); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.25); font-size: 11px;">0 معاملة</span>
+            <div class="card-header-with-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <h3 class="card-title" style="margin: 0; border: none; padding: 0;">قائمة المعاملات المالية الحالية والسابقة</h3>
+                <span id="payments-count-badge" class="badge" style="background: rgba(234, 179, 8, 0.12); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.25); font-size: 11px;">0 معاملة</span>
+              </div>
+              <button type="button" id="btn-export-payments-csv" class="adm-btn-ghost" onclick="exportPaymentsCSV()">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>تصدير CSV</span>
+              </button>
+            </div>
+
+            <div class="adm-table-toolbar">
+              <div class="adm-sub-filters" role="group" aria-label="تصفية الدفعات">
+                <button type="button" class="adm-pill-filter active" data-pay-filter="all" onclick="setPaymentStatusFilter('all', this)">الكل</button>
+                <button type="button" class="adm-pill-filter" data-pay-filter="pending" onclick="setPaymentStatusFilter('pending', this)">قيد المراجعة</button>
+                <button type="button" class="adm-pill-filter" data-pay-filter="approved" onclick="setPaymentStatusFilter('approved', this)">مقبول</button>
+                <button type="button" class="adm-pill-filter" data-pay-filter="rejected" onclick="setPaymentStatusFilter('rejected', this)">مرفوض</button>
+              </div>
+              <input type="search" id="admin-payments-search" class="adm-search-box" placeholder="بحث بالبريد أو TxID أو الباقة..." oninput="renderAdminPaymentsView()">
             </div>
 
             <!-- Desktop View: High-density Data Table -->
             <div class="table-responsive admin-desktop-only-table">
-              <table class="admin-table">
+              <table class="admin-table admin-table-separated">
                 <thead>
                   <tr>
-                    <th style="width: 60px;">ID</th>
-                    <th>بيانات العميل (Email)</th>
-                    <th>الباقة المختارة</th>
+                    <th class="sortable-th" style="width: 70px;" onclick="togglePaymentsSort('id')">ID <span class="sort-ind">⇅</span></th>
+                    <th class="sortable-th" onclick="togglePaymentsSort('email')">بيانات العميل (Email) <span class="sort-ind">⇅</span></th>
+                    <th class="sortable-th" onclick="togglePaymentsSort('plan_selected')">الباقة المختارة <span class="sort-ind">⇅</span></th>
                     <th>معرف المعاملة (TxID)</th>
-                    <th>تاريخ الإرسال</th>
-                    <th>حالة الدفع</th>
+                    <th class="sortable-th" onclick="togglePaymentsSort('created_at')">تاريخ الإرسال <span class="sort-ind">⇅</span></th>
+                    <th class="sortable-th" onclick="togglePaymentsSort('status')">حالة الدفع <span class="sort-ind">⇅</span></th>
                     <th style="text-align: center;">الإجراءات والموافقة</th>
                   </tr>
                 </thead>
@@ -383,7 +648,7 @@
         <!-- Tab: Live Tasks & Campaigns Monitor -->
         <section id="tab-campaigns" class="tab-panel hidden">
           <div class="panel-header">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; width: 100%;">
               <div>
                 <h1 class="panel-title">مراقبة المهام والحملات الحية (Live Campaigns Monitor)</h1>
                 <p class="panel-subtitle">متابعة فورية لكافة مهام النشر الجارية والمجدولة ومعدل تقدمها وحالتها</p>
@@ -393,8 +658,8 @@
                   <span style="width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block;"></span>
                   تحديث حي تلقائي
                 </span>
-                <button type="button" class="btn btn-sm btn-outline" onclick="loadAdminActiveCampaigns(true)" style="padding: 6px 12px; font-size: 12px; border-radius: 8px; color: #38bdf8; border-color: rgba(56, 189, 248, 0.3);">
-                  🔄 تحديث الآن
+                <button type="button" class="adm-btn-ghost" onclick="loadAdminActiveCampaigns(true)" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.3);">
+                  تحديث الآن
                 </button>
               </div>
             </div>
@@ -403,19 +668,19 @@
           <!-- Campaigns Summary Counters -->
           <div class="admin-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 20px;">
             <div class="card stat-mini-card">
-              <span class="stat-label">حملات قيد النشر الآن 🟢</span>
+              <span class="stat-label">حملات قيد النشر الآن</span>
               <h3 id="campaigns-stat-running" class="stat-val green-text">0</h3>
             </div>
             <div class="card stat-mini-card">
-              <span class="stat-label">مهام بانتظار الدور ⏳</span>
+              <span class="stat-label">مهام بانتظار الدور</span>
               <h3 id="campaigns-stat-pending" class="stat-val gold-text">0</h3>
             </div>
             <div class="card stat-mini-card">
-              <span class="stat-label">مهام اكتملت مؤخراً ✅</span>
+              <span class="stat-label">مهام اكتملت مؤخراً</span>
               <h3 id="campaigns-stat-completed" class="stat-val blue-text">0</h3>
             </div>
             <div class="card stat-mini-card">
-              <span class="stat-label">مهام بها أخطاء ⚠️</span>
+              <span class="stat-label">مهام بها أخطاء</span>
               <h3 id="campaigns-stat-failed" class="stat-val red-text">0</h3>
             </div>
           </div>
@@ -424,15 +689,22 @@
           <div class="card table-card">
             <div style="padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
               <h3 class="card-title" style="margin: 0; padding: 0; border: none;">جدول الحملات والمهام الجارية والمجدولة</h3>
-              <div style="flex: 1; max-width: 280px; min-width: 180px;">
-                <input type="search" id="admin-campaigns-search" placeholder="🔍 بحث بالمشترك أو الحملة..." oninput="filterAdminCampaignsTable()" style="width: 100%; box-sizing: border-box; padding: 6px 12px; font-size: 12px; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; color: #fff; outline: none;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="adm-sub-filters" role="group" aria-label="تصفية الحملات">
+                  <button type="button" class="adm-pill-filter active" data-camp-filter="all" onclick="setCampaignStatusFilter('all', this)">الكل</button>
+                  <button type="button" class="adm-pill-filter" data-camp-filter="running" onclick="setCampaignStatusFilter('running', this)">جارية</button>
+                  <button type="button" class="adm-pill-filter" data-camp-filter="pending" onclick="setCampaignStatusFilter('pending', this)">معلقة</button>
+                  <button type="button" class="adm-pill-filter" data-camp-filter="completed" onclick="setCampaignStatusFilter('completed', this)">مكتملة</button>
+                  <button type="button" class="adm-pill-filter" data-camp-filter="failed" onclick="setCampaignStatusFilter('failed', this)">متعثرة</button>
+                </div>
+                <input type="search" id="admin-campaigns-search" class="adm-search-box" placeholder="بحث بالمشترك أو الحملة..." oninput="filterAdminCampaignsTable()">
               </div>
             </div>
             <div class="table-responsive">
-              <table class="admin-table">
+              <table class="admin-table admin-table-separated">
                 <thead>
                   <tr>
-                    <th style="width: 65px;">Task ID</th>
+                    <th style="width: 75px;">Task ID</th>
                     <th>المشترك</th>
                     <th>نوع الحملة</th>
                     <th>نسبة الإنجاز (Progress)</th>
@@ -499,8 +771,42 @@
                 <h3 class="card-title" style="margin: 0; border: none; padding: 0;">قائمة المشتركين المسجلين</h3>
                 <span id="users-count-badge" class="badge" style="background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25); font-size: 11px;">0 مشترك</span>
               </div>
-              <div class="users-search-wrapper" style="flex: 1; max-width: 320px; min-width: 200px;">
-                <input type="search" id="admin-users-search" placeholder="🔍 بحث بالاسم أو البريد أو الهاتف..." style="width: 100%; box-sizing: border-box; padding: 8px 14px; font-size: 13px; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; color: #fff; outline: none;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; justify-content: flex-end;">
+                <div class="adm-chart-toggle adm-users-view-switch" role="group" aria-label="نمط عرض المشتركين">
+                  <button type="button" id="btn-users-view-cards" class="active" onclick="setAdminUsersViewMode('cards')" title="كل مشترك في بلوك/بطاقة مستقلة ضمن شبكة Grid">
+                    بطاقات Grid
+                  </button>
+                  <button type="button" id="btn-users-view-rows" onclick="setAdminUsersViewMode('rows')" title="صفوف جدولية منفصلة بفواصل واضحة">
+                    صفوف منفصلة
+                  </button>
+                </div>
+                <div class="adm-select-group" style="padding: 4px 8px;">
+                  <label for="admin-users-plan-filter">الباقة:</label>
+                  <select id="admin-users-plan-filter" onchange="renderFilteredAdminUsers()">
+                    <option value="all">الكل</option>
+                    <option value="trial">تجريبية</option>
+                    <option value="biweekly">أسبوعين</option>
+                    <option value="monthly">شهرية</option>
+                    <option value="half_year">6 شهور</option>
+                    <option value="yearly">سنوية</option>
+                  </select>
+                </div>
+                <div class="adm-select-group" style="padding: 4px 8px;">
+                  <label for="admin-users-sort">ترتيب:</label>
+                  <select id="admin-users-sort" onchange="renderFilteredAdminUsers()">
+                    <option value="id_desc">الأحدث (#ID)</option>
+                    <option value="id_asc">الأقدم (#ID)</option>
+                    <option value="expiry_asc">الأقرب انتهاءً</option>
+                    <option value="engines_desc">الأكثر محركات</option>
+                  </select>
+                </div>
+                <div class="users-search-wrapper" style="flex: 1; max-width: 280px; min-width: 190px;">
+                  <input type="search" id="admin-users-search" class="adm-search-box" placeholder="بحث بالاسم أو البريد أو الهاتف..." style="width: 100%; box-sizing: border-box;">
+                </div>
+                <button type="button" id="btn-export-users-csv" class="adm-btn-ghost" onclick="exportUsersCSV()">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span>CSV</span>
+                </button>
               </div>
             </div>
 
@@ -540,18 +846,20 @@
               </button>
             </div>
 
-            <!-- Desktop View: High-density Data Table (Visible on desktop >= 1025px) -->
-            <div class="table-responsive admin-desktop-only-table">
-              <table class="admin-table">
+            <!-- Desktop View: Card-Block Grid (Default) & Separated Table Rows -->
+            <div id="admin-users-cards-grid" class="adm-users-cards-grid"></div>
+
+            <div id="admin-users-table-wrapper" class="table-responsive admin-desktop-only-table hidden">
+              <table class="admin-table admin-table-separated">
                 <thead>
                   <tr>
-                    <th style="width: 55px;">ID</th>
+                    <th style="width: 65px;">ID</th>
                     <th>بيانات المشترك</th>
                     <th>أرقام الهواتف (تليجرام)</th>
                     <th>نوع الباقة والصلاحية</th>
                     <th>حالة التشغيل الفعلية (Live)</th>
                     <th>محركات البوت</th>
-                    <th style="text-align: center; width: 140px;">الإجراءات</th>
+                    <th style="text-align: center; width: 155px;">الإجراءات</th>
                   </tr>
                 </thead>
                 <tbody id="admin-users-table-body">
@@ -576,7 +884,7 @@
             <p class="panel-subtitle">أرسل رسالة تحذيرية أو إشعار تحديث بالصور والفيديو إلى شات الرسائل المحفوظة وبوت المساعد ولوحة التحكم</p>
           </div>
 
-          <div class="card" style="max-width: 800px;">
+          <div class="card adm-broadcast-composer-card">
             <h3 class="card-title" style="margin-bottom: 20px;">صياغة وإرسال رسالة البث الجماعي</h3>
             <form id="admin-broadcast-form">
               <!-- المستلم / الفئة المستهدفة -->
@@ -731,27 +1039,25 @@
           </div>
 
           <!-- Card: Broadcast History & Logs (سجل وتفاصيل حملات البث) -->
-          <div class="card" style="margin-top: 28px; border: 1px solid rgba(255, 255, 255, 0.08); background: #17212b; border-radius: 14px; padding: 22px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); padding-bottom: 14px;">
+          <div class="card table-card" style="margin-top: 24px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); padding-bottom: 14px;">
               <div>
-                <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px;">
-                  <span>📜</span>
+                <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
                   <span>سجل حملات البث وتفاصيل التسليم</span>
-                  <span id="broadcast-history-badge" style="font-size: 11px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 20px; padding: 2px 10px; font-weight: 600;">0 حملة</span>
+                  <span id="broadcast-history-badge" style="font-size: 11px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 20px; padding: 2px 10px; font-weight: 700;">0 حملة</span>
                 </h3>
                 <p style="margin: 4px 0 0; font-size: 12px; color: #94a3b8;">
                   متابعة دقيقة لكل حملة مرسلة: مين وصله الإشعار عبر البوت ومين استلمه في الرسائل المحفوظة بالتفصيل.
                 </p>
               </div>
-              <button type="button" class="btn btn-secondary" onclick="loadBroadcastHistory()" style="padding: 7px 14px; font-size: 12px; display: flex; align-items: center; gap: 6px; border-color: rgba(255,255,255,0.15);">
-                <span>🔄</span>
+              <button type="button" class="adm-btn-ghost" onclick="loadBroadcastHistory()">
                 <span>تحديث السجل</span>
               </button>
             </div>
 
             <!-- Table Responsive Container -->
             <div class="table-responsive" style="overflow-x: auto;">
-              <table class="table" style="width: 100%; border-collapse: collapse; font-size: 13px; text-align: right;">
+              <table class="admin-table admin-table-separated">
                 <thead>
                   <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8; background: rgba(0,0,0,0.15);">
                     <th style="padding: 12px 10px;">#</th>
@@ -1023,20 +1329,20 @@
           </div>
 
           <!-- Subscription Expiry Status Table -->
-          <div class="card" style="margin-bottom: 25px;">
+          <div class="card table-card" style="margin-bottom: 24px;">
             <h3 class="card-title" style="margin-bottom: 15px;">حالة اشتراكات المستخدمين وتفاصيل التنبيهات</h3>
-            <div class="table-container" style="overflow-x: auto;">
-              <table class="table" style="width: 100%; border-collapse: collapse; text-align: right;">
+            <div class="table-container table-responsive" style="overflow-x: auto;">
+              <table class="admin-table admin-table-separated">
                 <thead>
-                  <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #708499; font-size: 13px;">
-                    <th style="padding: 12px 10px;">المستخدم (Email)</th>
-                    <th style="padding: 12px 10px;">الباقة الحالية</th>
-                    <th style="padding: 12px 10px;">حالة الاشتراك</th>
-                    <th style="padding: 12px 10px;">تاريخ الانتهاء</th>
-                    <th style="padding: 12px 10px; text-align: center;">تنبيه 2 يوم</th>
-                    <th style="padding: 12px 10px; text-align: center;">تنبيه 24 ساعة</th>
-                    <th style="padding: 12px 10px; text-align: center;">تنبيه الانتهاء</th>
-                    <th style="padding: 12px 10px; text-align: center;">إجراء الإيقاف</th>
+                  <tr>
+                    <th>المستخدم (Email)</th>
+                    <th>الباقة الحالية</th>
+                    <th>حالة الاشتراك</th>
+                    <th>تاريخ الانتهاء</th>
+                    <th style="text-align: center;">تنبيه 2 يوم</th>
+                    <th style="text-align: center;">تنبيه 24 ساعة</th>
+                    <th style="text-align: center;">تنبيه الانتهاء</th>
+                    <th style="text-align: center;">إجراء الإيقاف</th>
                   </tr>
                 </thead>
                 <tbody id="admin-subs-table-body">
@@ -1047,18 +1353,18 @@
           </div>
 
           <!-- Subscription Alerts History Logs -->
-          <div class="card">
+          <div class="card table-card">
             <h3 class="card-title" style="margin-bottom: 15px;">سجل الإشعارات المرسلة (Audit Logs)</h3>
-            <div class="table-container" style="overflow-x: auto;">
-              <table class="table" style="width: 100%; border-collapse: collapse; text-align: right;">
+            <div class="table-container table-responsive" style="overflow-x: auto;">
+              <table class="admin-table admin-table-separated">
                 <thead>
-                  <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #708499; font-size: 13px;">
-                    <th style="padding: 12px 10px;">المستخدم (Email)</th>
-                    <th style="padding: 12px 10px;">نوع التنبيه</th>
-                    <th style="padding: 12px 10px;">القناة</th>
-                    <th style="padding: 12px 10px;">تاريخ الإرسال</th>
-                    <th style="padding: 12px 10px; text-align: center;">الحالة</th>
-                    <th style="padding: 12px 10px;">التفاصيل</th>
+                  <tr>
+                    <th>المستخدم (Email)</th>
+                    <th>نوع التنبيه</th>
+                    <th>القناة</th>
+                    <th>تاريخ الإرسال</th>
+                    <th style="text-align: center;">الحالة</th>
+                    <th>التفاصيل</th>
                   </tr>
                 </thead>
                 <tbody id="admin-sub-logs-table-body">
@@ -1560,6 +1866,6 @@
     </div>
   </div>
 
-  <script src="/admin.js?v=6.4.0"></script>
+  <script src="/admin.js?v=7.0.0"></script>
 </body>
 </html>

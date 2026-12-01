@@ -469,54 +469,684 @@ async function handleAdminLogin(e) {
 }
 
 // ==========================================
-// 5. LIVE STATS LOADER
+// 5. EXECUTIVE ANALYTICS & LIVE STATS ENGINE
 // ==========================================
-async function loadAdminStats() {
+const ADMIN_PLAN_CATALOG = {
+  trial:     { price: 0,   label: "تجريبية ($0)" },
+  biweekly:  { price: 20,  label: "أسبوعين ($20)" },
+  weekly:    { price: 20,  label: "أسبوعين ($20)" },
+  monthly:   { price: 40,  label: "شهرية ($40)" },
+  half_year: { price: 500, label: "6 شهور ($500)" },
+  yearly:    { price: 999, label: "سنوية ($999)" }
+};
+
+let adminAutoRefreshEnabled = true;
+let adminPlanChartMode = "count";
+const adminChartInstances = {};
+let execDashboardState = {
+  stats: null,
+  users: [],
+  payments: [],
+  campaigns: [],
+  broadcasts: [],
+  systemStats: null,
+  expiring: null,
+  lastSyncedAt: null
+};
+
+function updateAdminLastSyncLabel() {
+  const el = document.getElementById("admin-last-sync-label");
+  if (!el) return;
   try {
-    const stats = await adminApiRequest("/admin/stats");
-    const elTotal = document.getElementById("admin-stat-total-users");
-    if (elTotal) elTotal.textContent = stats.total_users;
+    const nowStr = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    el.textContent = `مزامنة ${nowStr}`;
+  } catch (_) {
+    el.textContent = "محدّث الآن";
+  }
+}
 
-    const elActive = document.getElementById("admin-stat-active-subs");
-    if (elActive) elActive.textContent = stats.users_with_active_bot !== undefined ? stats.users_with_active_bot : stats.active_subscriptions;
+window.toggleAdminAutoRefresh = function() {
+  adminAutoRefreshEnabled = !adminAutoRefreshEnabled;
+  const btn = document.getElementById("btn-toggle-auto-refresh");
+  const label = document.getElementById("auto-refresh-state-label");
+  if (btn) btn.classList.toggle("is-active", adminAutoRefreshEnabled);
+  if (label) label.textContent = adminAutoRefreshEnabled ? "تحديث تلقائي: 30s" : "التحديث التلقائي متوقف";
+  showToast(adminAutoRefreshEnabled ? "تم تفعيل التحديث التلقائي كل 30 ثانية." : "تم إيقاف التحديث التلقائي مؤقتاً.", "info", 2200);
+};
 
-    const elUnlinked = document.getElementById("admin-stat-unlinked-users");
-    if (elUnlinked) elUnlinked.textContent = stats.users_unlinked !== undefined ? stats.users_unlinked : 0;
+function setNavBadgeCount(id, count, isAlert = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const num = Number(count) || 0;
+  el.textContent = num;
+  el.classList.toggle("hidden", num <= 0);
+  el.classList.toggle("has-alert", Boolean(isAlert && num > 0));
+}
 
-    const elExpired = document.getElementById("admin-stat-expired-subs");
-    if (elExpired) elExpired.textContent = stats.expired_subscriptions;
+function updateSidebarNavBadges() {
+  const pendingPay = execDashboardState.stats?.pending_payments ?? execDashboardState.payments.filter(p => p.status === "pending").length;
+  const pendingUsers = execDashboardState.users.filter(u => !u.is_archived && (u.is_pending_approval || u.operational_status === "pending_approval" || u.subscription_status === "pending_approval")).length;
+  const activeCamps = execDashboardState.stats?.active_campaigns_now ?? execDashboardState.campaigns.filter(c => ["pending", "processing", "active", "running"].includes((c.status || "").toLowerCase())).length;
+  const expCount = execDashboardState.expiring ? ((execDashboardState.expiring.expiring_24h?.length || 0) + (execDashboardState.expiring.expiring_2d?.length || 0)) : 0;
 
-    const elTg = document.getElementById("admin-stat-total-tg");
-    if (elTg) {
-      if (stats.banned_telegram_accounts) {
-        elTg.innerHTML = `<span style="color: #4ade80;">${stats.active_telegram_accounts} شغال</span> <span style="font-size: 13px; color: #f87171;">/ ${stats.banned_telegram_accounts} محظور</span>`;
-      } else {
-        elTg.textContent = `${stats.active_telegram_accounts || 0} شغال`;
+  setNavBadgeCount("nav-badge-payments", pendingPay, true);
+  setNavBadgeCount("nav-badge-users", pendingUsers, true);
+  setNavBadgeCount("nav-badge-campaigns", activeCamps, false);
+  setNavBadgeCount("nav-badge-subs", expCount, expCount > 0);
+}
+
+function parseTimestampSafe(value) {
+  if (!value) return null;
+  const normalized = String(value).includes("T") ? String(value) : String(value).replace(" ", "T");
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function isWithinTimeframe(dateVal, timeframe) {
+  if (!timeframe || timeframe === "all") return true;
+  const d = parseTimestampSafe(dateVal);
+  if (!d) return false;
+  const now = new Date();
+  if (timeframe === "today") {
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  }
+  const days = timeframe === "7d" ? 7 : 30;
+  return (now.getTime() - d.getTime()) <= days * 86400000;
+}
+
+function upsertExecutiveChart(canvasId, emptyId, hasData, config) {
+  const canvas = document.getElementById(canvasId);
+  const emptyEl = document.getElementById(emptyId);
+  if (!canvas) return;
+  if (emptyEl) emptyEl.classList.toggle("visible", !hasData);
+
+  if (typeof window.Chart === "undefined") return;
+
+  if (!hasData) {
+    if (adminChartInstances[canvasId]) {
+      adminChartInstances[canvasId].destroy();
+      delete adminChartInstances[canvasId];
+    }
+    return;
+  }
+
+  const existing = adminChartInstances[canvasId];
+  if (existing && existing.config.type === config.type) {
+    existing.data = config.data;
+    existing.options = config.options;
+    existing.update("none");
+    return;
+  }
+  if (existing) {
+    existing.destroy();
+  }
+  adminChartInstances[canvasId] = new window.Chart(canvas.getContext("2d"), config);
+}
+
+window.setPlanChartMode = function(mode) {
+  adminPlanChartMode = mode === "value" ? "value" : "count";
+  const btnCount = document.getElementById("btn-plan-mode-count");
+  const btnValue = document.getElementById("btn-plan-mode-value");
+  if (btnCount) btnCount.classList.toggle("active", adminPlanChartMode === "count");
+  if (btnValue) btnValue.classList.toggle("active", adminPlanChartMode === "value");
+  renderExecutiveAnalytics();
+};
+
+window.applyExecutiveDashboardFilters = function() {
+  renderExecutiveAnalytics();
+};
+
+window.resetExecutiveDashboardFilters = function() {
+  const tf = document.getElementById("stats-filter-timeframe");
+  const pl = document.getElementById("stats-filter-plan");
+  const st = document.getElementById("stats-filter-status");
+  if (tf) tf.value = "all";
+  if (pl) pl.value = "all";
+  if (st) st.value = "all";
+  renderExecutiveAnalytics();
+};
+
+function renderExecutiveAnalytics() {
+  const tf = document.getElementById("stats-filter-timeframe")?.value || "30d";
+  const planFilter = document.getElementById("stats-filter-plan")?.value || "all";
+  const statusFilter = document.getElementById("stats-filter-status")?.value || "all";
+
+  const stats = execDashboardState.stats || {};
+  const allUsers = Array.isArray(execDashboardState.users) ? execDashboardState.users : [];
+  const allPayments = Array.isArray(execDashboardState.payments) ? execDashboardState.payments : [];
+  const allCampaigns = Array.isArray(execDashboardState.campaigns) ? execDashboardState.campaigns : [];
+  const allBroadcasts = Array.isArray(execDashboardState.broadcasts) ? execDashboardState.broadcasts : [];
+  const sys = execDashboardState.systemStats;
+  const expiring = execDashboardState.expiring;
+
+  // Filtered users matching bar controls
+  const filteredUsers = allUsers.filter(u => {
+    if (u.is_archived) return false;
+    const uPlan = u.subscription_plan === "weekly" ? "biweekly" : (u.subscription_plan || "trial");
+    if (planFilter !== "all" && uPlan !== planFilter) return false;
+    if (statusFilter !== "all") {
+      const isPending = u.is_pending_approval || u.subscription_status === "pending_approval";
+      const isExpired = u.subscription_status === "expired" || u.is_sub_expired;
+      if (statusFilter === "pending_approval" && !isPending) return false;
+      if (statusFilter === "expired" && !isExpired) return false;
+      if (statusFilter === "active" && (isPending || isExpired || u.subscription_status !== "active")) return false;
+    }
+    if (tf !== "all" && u.created_at && !isWithinTimeframe(u.created_at, tf)) return false;
+    return true;
+  });
+
+  // Filtered payments matching timeframe + plan
+  const filteredPayments = allPayments.filter(p => {
+    const pPlan = p.plan_selected === "weekly" ? "biweekly" : (p.plan_selected || "trial");
+    if (planFilter !== "all" && pPlan !== planFilter) return false;
+    if (!isWithinTimeframe(p.created_at, tf)) return false;
+    return true;
+  });
+
+  // 1. Tier-1 KPI Scorecards (strictly real backend values)
+  const activePaidUsers = filteredUsers.filter(u => u.subscription_status === "active" && !u.is_sub_expired);
+  let activePlanValueUsd = 0;
+  let paidSubsCount = 0;
+  activePaidUsers.forEach(u => {
+    const info = ADMIN_PLAN_CATALOG[u.subscription_plan] || { price: 0 };
+    activePlanValueUsd += info.price;
+    if (info.price > 0) paidSubsCount++;
+  });
+
+  const elMrr = document.getElementById("exec-kpi-active-mrr");
+  const elMrrSub = document.getElementById("exec-kpi-active-mrr-sub");
+  const elMrrBadge = document.getElementById("exec-kpi-active-mrr-badge");
+  if (elMrr) elMrr.textContent = allUsers.length > 0 ? `$${activePlanValueUsd.toLocaleString("en-US")}` : "--";
+  if (elMrrSub) elMrrSub.textContent = `${paidSubsCount} باقة مدفوعة / ${activePaidUsers.length} نشط مطابق`;
+  if (elMrrBadge) elMrrBadge.textContent = tf === "all" ? "كامل السجل" : tf;
+
+  const approvedCount = filteredPayments.filter(p => p.status === "approved").length;
+  const pendingPayCount = filteredPayments.filter(p => p.status === "pending").length;
+  const totalPayCount = filteredPayments.length;
+  const payConvPct = totalPayCount > 0 ? Math.round((approvedCount / totalPayCount) * 100) : 0;
+
+  const elConv = document.getElementById("exec-kpi-conversion");
+  const elConvSub = document.getElementById("exec-kpi-conversion-sub");
+  const elConvBadge = document.getElementById("exec-kpi-conversion-badge");
+  if (elConv) elConv.textContent = totalPayCount > 0 ? `${payConvPct}%` : (stats.approved_payments !== undefined ? `${Math.round(((stats.approved_payments || 0) / Math.max(1, stats.total_payments || 0)) * 100)}%` : "0%");
+  if (elConvSub) elConvSub.textContent = `${approvedCount} مقبول من ${totalPayCount} معاملة`;
+  if (elConvBadge) {
+    elConvBadge.textContent = pendingPayCount > 0 ? `${pendingPayCount} معلق` : "مستقر";
+    elConvBadge.className = `exec-delta-badge ${pendingPayCount > 0 ? "warn" : "up"}`;
+  }
+
+  const totalTg = stats.total_telegram_accounts || 0;
+  const activeTg = stats.active_telegram_accounts || 0;
+  const bannedTg = stats.banned_telegram_accounts || 0;
+  const fleetPct = totalTg > 0 ? Math.round((activeTg / totalTg) * 100) : 0;
+
+  const elFleet = document.getElementById("exec-kpi-fleet-uptime");
+  const elFleetSub = document.getElementById("exec-kpi-fleet-uptime-sub");
+  const elFleetBadge = document.getElementById("exec-kpi-fleet-uptime-badge");
+  if (elFleet) elFleet.textContent = totalTg > 0 ? `${fleetPct}%` : "0%";
+  if (elFleetSub) elFleetSub.textContent = `${activeTg} شغال من ${totalTg} محرك مربوط`;
+  if (elFleetBadge) {
+    elFleetBadge.textContent = bannedTg > 0 ? `${bannedTg} محظور` : "صحي";
+    elFleetBadge.className = `exec-delta-badge ${bannedTg > 0 ? "down" : "up"}`;
+  }
+
+  const pendingRegCount = allUsers.filter(u => !u.is_archived && (u.is_pending_approval || u.subscription_status === "pending_approval")).length;
+  const expiring48Count = expiring ? ((expiring.expiring_24h?.length || 0) + (expiring.expiring_2d?.length || 0)) : 0;
+  const riskTotal = pendingRegCount + expiring48Count + (stats.pending_payments || 0);
+
+  const elRisk = document.getElementById("exec-kpi-expiring-risk");
+  const elRiskSub = document.getElementById("exec-kpi-expiring-risk-sub");
+  const elRiskBadge = document.getElementById("exec-kpi-expiring-risk-badge");
+  if (elRisk) elRisk.textContent = riskTotal;
+  if (elRiskSub) elRiskSub.textContent = `${expiring48Count} ينتهي قريباً • ${pendingRegCount} تسجيل • ${stats.pending_payments || 0} دفع`;
+  if (elRiskBadge) {
+    elRiskBadge.textContent = riskTotal > 0 ? "يتطلب إجراء" : "آمن";
+    elRiskBadge.className = `exec-delta-badge ${riskTotal > 0 ? "warn" : "up"}`;
+  }
+
+  // 2. Charts (Chart.js v4.5.1)
+  const commonTooltip = {
+    backgroundColor: "#0b111e",
+    titleColor: "#f8fafc",
+    bodyColor: "#cbd5e1",
+    borderColor: "rgba(148, 163, 184, 0.28)",
+    borderWidth: 1,
+    padding: 10,
+    rtl: true
+  };
+
+  // Chart 1: Plans Mix (Doughnut)
+  const planBuckets = [
+    { key: "trial", label: "تجريبية", color: "#64748b", count: 0, value: 0 },
+    { key: "biweekly", label: "أسبوعين ($20)", color: "#38bdf8", count: 0, value: 0 },
+    { key: "monthly", label: "شهرية ($40)", color: "#10b981", count: 0, value: 0 },
+    { key: "half_year", label: "6 شهور ($500)", color: "#a78bfa", count: 0, value: 0 },
+    { key: "yearly", label: "سنوية ($999)", color: "#e11d48", count: 0, value: 0 }
+  ];
+  filteredUsers.forEach(u => {
+    const key = u.subscription_plan === "weekly" ? "biweekly" : (u.subscription_plan || "trial");
+    const bucket = planBuckets.find(b => b.key === key) || planBuckets[0];
+    bucket.count += 1;
+    bucket.value += (ADMIN_PLAN_CATALOG[u.subscription_plan]?.price || 0);
+  });
+  const planDataVals = planBuckets.map(b => adminPlanChartMode === "value" ? b.value : b.count);
+  const hasPlanData = planDataVals.some(v => v > 0);
+  upsertExecutiveChart("chart-plans-mix", "empty-chart-plans-mix", hasPlanData, {
+    type: "doughnut",
+    data: {
+      labels: planBuckets.map(b => b.label),
+      datasets: [{
+        data: planDataVals,
+        backgroundColor: planBuckets.map(b => b.color),
+        borderColor: "#101726",
+        borderWidth: 2,
+        hoverOffset: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 200 },
+      cutout: "62%",
+      plugins: {
+        legend: {
+          position: "bottom",
+          rtl: true,
+          labels: { color: "#cbd5e1", font: { family: "Cairo", size: 11, weight: "600" }, boxWidth: 11, padding: 12 }
+        },
+        tooltip: commonTooltip
       }
     }
+  });
 
-    const elPay = document.getElementById("admin-stat-pending-payments");
-    if (elPay) elPay.textContent = stats.pending_payments;
+  // Chart 2: Tenant & Fleet Operational Status (Horizontal Bar)
+  const fleetCounts = {
+    active: 0,
+    unlinked: 0,
+    pending: 0,
+    expired: 0,
+    problem: 0,
+    archived: 0
+  };
+  allUsers.forEach(u => {
+    if (u.is_archived) { fleetCounts.archived += 1; return; }
+    const isPending = u.is_pending_approval || u.operational_status === "pending_approval" || u.subscription_status === "pending_approval";
+    const isProb = u.has_banned_bot || u.has_error || u.operational_status === "banned" || u.operational_status === "error";
+    if (isPending) fleetCounts.pending += 1;
+    else if (isProb) fleetCounts.problem += 1;
+    else if (u.subscription_status === "expired" || u.is_sub_expired) fleetCounts.expired += 1;
+    else if (u.operational_status === "unlinked" || u.telegram_accounts_count === 0) fleetCounts.unlinked += 1;
+    else fleetCounts.active += 1;
+  });
+  const fleetSeries = [fleetCounts.active, fleetCounts.unlinked, fleetCounts.pending, fleetCounts.expired, fleetCounts.problem, fleetCounts.archived];
+  upsertExecutiveChart("chart-fleet-status", "empty-chart-fleet-status", fleetSeries.some(v => v > 0), {
+    type: "bar",
+    data: {
+      labels: ["نشط وشغال", "غير مربوط", "بانتظار التفعيل", "منتهي الصلاحية", "مشاكل/محظور", "الأرشيف"],
+      datasets: [{
+        label: "الحسابات",
+        data: fleetSeries,
+        backgroundColor: ["#10b981", "#38bdf8", "#f59e0b", "#94a3b8", "#e11d48", "#475569"],
+        borderRadius: 6,
+        maxBarThickness: 22
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 200 },
+      layout: { padding: { right: 12, left: 10, top: 4, bottom: 4 } },
+      plugins: { legend: { display: false }, tooltip: commonTooltip },
+      scales: {
+        x: { beginAtZero: true, ticks: { precision: 0, color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.08)" } },
+        y: { ticks: { autoSkip: false, padding: 6, color: "#e2e8f0", font: { family: "Cairo", size: 11 } }, grid: { display: false } }
+      }
+    }
+  });
 
-    const elPubToday = document.getElementById("admin-stat-published-today");
-    if (elPubToday) elPubToday.textContent = (stats.total_published_today || 0).toLocaleString();
+  // Chart 3: Real Payments & Broadcasts Date Timeline
+  const dateMap = {};
+  filteredPayments.forEach(p => {
+    const day = (p.created_at || "").split(" ")[0].split("T")[0];
+    if (!day) return;
+    if (!dateMap[day]) dateMap[day] = { approved: 0, pending: 0, broadcasts: 0 };
+    if (p.status === "approved") dateMap[day].approved += 1;
+    else dateMap[day].pending += 1;
+  });
+  allBroadcasts.forEach(b => {
+    if (!isWithinTimeframe(b.created_at, tf)) return;
+    const day = (b.created_at || "").split(" ")[0].split("T")[0];
+    if (!day) return;
+    if (!dateMap[day]) dateMap[day] = { approved: 0, pending: 0, broadcasts: 0 };
+    dateMap[day].broadcasts += 1;
+  });
+  const sortedDays = Object.keys(dateMap).sort().slice(-14);
+  upsertExecutiveChart("chart-activity-timeline", "empty-chart-activity-timeline", sortedDays.length > 0, {
+    type: "bar",
+    data: {
+      labels: sortedDays.map(d => d.slice(5)),
+      datasets: [
+        { label: "دفعات مقبولة", data: sortedDays.map(d => dateMap[d].approved), backgroundColor: "#10b981", borderRadius: 4 },
+        { label: "دفعات معلقة/مرفوضة", data: sortedDays.map(d => dateMap[d].pending), backgroundColor: "#f59e0b", borderRadius: 4 },
+        { label: "حملات بث", data: sortedDays.map(d => dateMap[d].broadcasts), backgroundColor: "#38bdf8", borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 200 },
+      plugins: {
+        legend: { position: "bottom", rtl: true, labels: { color: "#cbd5e1", font: { family: "Cairo", size: 11 }, boxWidth: 10 } },
+        tooltip: commonTooltip
+      },
+      scales: {
+        x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.08)" } }
+      }
+    }
+  });
 
-    const elPubMonth = document.getElementById("admin-stat-published-month");
-    if (elPubMonth) elPubMonth.textContent = (stats.total_published_month || 0).toLocaleString();
+  // Chart 4: Campaign Pipeline Health (Real tasks from /admin/campaigns/active)
+  const campCounts = { running: 0, pending: 0, completed: 0, failed: 0 };
+  allCampaigns.forEach(c => {
+    const s = (c.status || "").toLowerCase();
+    if (s === "running" || s === "processing" || s === "active") campCounts.running += 1;
+    else if (s === "pending") campCounts.pending += 1;
+    else if (s === "completed") campCounts.completed += 1;
+    else if (s === "failed" || s === "stopped" || s === "cancelled") campCounts.failed += 1;
+  });
+  const campData = [campCounts.completed, campCounts.running, campCounts.pending, campCounts.failed];
+  upsertExecutiveChart("chart-campaigns-health", "empty-chart-campaigns-health", campData.some(v => v > 0), {
+    type: "bar",
+    data: {
+      labels: ["مكتملة", "جارية الآن", "في الانتظار", "متعثرة/متوقفة"],
+      datasets: [{
+        label: "المهام",
+        data: campData,
+        backgroundColor: ["#38bdf8", "#10b981", "#f59e0b", "#e11d48"],
+        borderRadius: 6,
+        maxBarThickness: 36
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 200 },
+      plugins: { legend: { display: false }, tooltip: commonTooltip },
+      scales: {
+        x: { ticks: { color: "#cbd5e1", font: { family: "Cairo", size: 11 } }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.08)" } }
+      }
+    }
+  });
 
-    const elSuccessRate = document.getElementById("admin-stat-success-rate");
-    if (elSuccessRate) elSuccessRate.textContent = `${stats.success_rate !== undefined ? stats.success_rate : 100}%`;
+  // 3. Executive Attention Queue
+  const attentionContainer = document.getElementById("exec-attention-list");
+  if (attentionContainer) {
+    const items = [];
+    if (pendingRegCount > 0) {
+      items.push({
+        sev: "sev-warning",
+        title: `${pendingRegCount} طلب تسجيل جديد بانتظار المراجعة والتفعيل`,
+        desc: "حسابات جديدة تحتاج قرار القبول أو الرفض من تبويب إدارة المشتركين.",
+        route: "/admin/users",
+        filter: "pending",
+        cta: "مراجعة الطلبات"
+      });
+    }
+    if ((stats.pending_payments || 0) > 0) {
+      items.push({
+        sev: "sev-critical",
+        title: `${stats.pending_payments} إيصال دفع USDT بانتظار التأكيد`,
+        desc: "راجع معرف المعاملة TxID وعيّن البروكسي المخصص لتفعيل الاشتراك فوراً.",
+        route: "/admin/payments",
+        cta: "فحص الإيصالات"
+      });
+    }
+    if (expiring48Count > 0) {
+      items.push({
+        sev: "sev-warning",
+        title: `${expiring48Count} اشتراك يقترب من الانتهاء خلال 48 ساعة`,
+        desc: "تابع حالة تنبيهات التجديد التلقائي قبل توقف المحركات السحابية.",
+        route: "/admin/subscriptions",
+        cta: "عرض الاشتراكات"
+      });
+    }
+    if (fleetCounts.problem > 0 || bannedTg > 0) {
+      items.push({
+        sev: "sev-critical",
+        title: `${Math.max(fleetCounts.problem, bannedTg)} حسابات أو محركات بحالة خطأ / حظر`,
+        desc: "يوصى بفتح نافذة التشخيص الفردي وفحص البروكسي أو إعادة المزامنة.",
+        route: "/admin/users",
+        filter: "problem",
+        cta: "تصفية المشاكل"
+      });
+    }
+    if (items.length === 0) {
+      items.push({
+        sev: "sev-ok",
+        title: "العمليات مستقرة بالكامل — لا توجد مهام عاجلة",
+        desc: "جميع الإيصالات والموافقات وحسابات التليجرام المربوطة في حالة طبيعية.",
+        route: "/admin/health",
+        cta: "عرض صحة الخادم"
+      });
+    }
+    attentionContainer.innerHTML = items.map(item => `
+      <div class="adm-attention-item ${item.sev}">
+        <div class="adm-attention-meta">
+          <span class="adm-attention-title">${escapeHtml(item.title)}</span>
+          <span class="adm-attention-desc">${escapeHtml(item.desc)}</span>
+        </div>
+        <button type="button" class="adm-btn-ghost" onclick="${item.filter ? `navigateAdmin('${item.route}'); setTimeout(() => setAdminUserFilter('${item.filter}'), 180);` : `navigateAdmin('${item.route}')`}">
+          <span>${escapeHtml(item.cta)}</span>
+        </button>
+      </div>
+    `).join("");
+  }
 
-    const elActiveCamp = document.getElementById("admin-stat-active-campaigns");
-    if (elActiveCamp) elActiveCamp.textContent = stats.active_campaigns_now !== undefined ? stats.active_campaigns_now : 0;
+  // 4. Live Server Telemetry Snapshot
+  if (sys) {
+    const cpu = Math.round(sys.cpu_percent || 0);
+    const ramPct = Math.round(sys.ram?.percent || 0);
+    const diskPct = Math.round(sys.disk?.percent || 0);
+    const elCpu = document.getElementById("exec-snap-cpu-val");
+    const elCpuBar = document.getElementById("exec-snap-cpu-bar");
+    const elRam = document.getElementById("exec-snap-ram-val");
+    const elRamBar = document.getElementById("exec-snap-ram-bar");
+    const elDisk = document.getElementById("exec-snap-disk-val");
+    const elDiskBar = document.getElementById("exec-snap-disk-bar");
+    const elDb = document.getElementById("exec-snap-db-pill");
+    const elRedis = document.getElementById("exec-snap-redis-pill");
+    if (elCpu) elCpu.textContent = `${cpu}%`;
+    if (elCpuBar) elCpuBar.style.width = `${cpu}%`;
+    if (elRam) elRam.textContent = `${ramPct}%`;
+    if (elRamBar) elRamBar.style.width = `${ramPct}%`;
+    if (elDisk) elDisk.textContent = `${diskPct}%`;
+    if (elDiskBar) elDiskBar.style.width = `${diskPct}%`;
+    if (elDb) {
+      elDb.textContent = sys.db_healthy ? "PostgreSQL: متصل" : "PostgreSQL: خطأ";
+      elDb.className = `exec-delta-badge ${sys.db_healthy ? "up" : "down"}`;
+    }
+    if (elRedis) {
+      elRedis.textContent = sys.redis_healthy ? "Redis: متصل" : "Redis: خطأ";
+      elRedis.className = `exec-delta-badge ${sys.redis_healthy ? "up" : "down"}`;
+    }
+  }
+}
+
+window.exportExecutiveSnapshotCSV = function() {
+  const s = execDashboardState.stats || {};
+  const rows = [
+    ["Metric", "Value"],
+    ["Total Users", s.total_users ?? 0],
+    ["Active Subscriptions / Bots", s.users_with_active_bot ?? s.active_subscriptions ?? 0],
+    ["Unlinked Users", s.users_unlinked ?? 0],
+    ["Expired Subscriptions", s.expired_subscriptions ?? 0],
+    ["Active Telegram Accounts", s.active_telegram_accounts ?? 0],
+    ["Banned Telegram Accounts", s.banned_telegram_accounts ?? 0],
+    ["Pending Crypto Payments", s.pending_payments ?? 0],
+    ["Approved Crypto Payments", s.approved_payments ?? 0],
+    ["Published Today", s.total_published_today ?? 0],
+    ["Published This Month", s.total_published_month ?? 0],
+    ["Campaign Success Rate (%)", s.success_rate ?? 0],
+    ["Active Campaigns Now", s.active_campaigns_now ?? 0]
+  ];
+  downloadCSVFile(`autotele-executive-snapshot-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+};
+
+function downloadCSVFile(filename, rows) {
+  const csv = "\uFEFF" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`تم تصدير الملف: ${filename}`, "success", 2500);
+}
+
+async function loadAdminStats() {
+  try {
+    const [statsRes, usersRes, paymentsRes, campsRes, broadcastsRes, sysRes, expRes] = await Promise.allSettled([
+      adminApiRequest("/admin/stats"),
+      adminApiRequest("/admin/users"),
+      adminApiRequest("/admin/payments"),
+      adminApiRequest("/admin/campaigns/active"),
+      adminApiRequest("/admin/broadcast/history"),
+      adminApiRequest("/admin/system-stats"),
+      adminApiRequest("/admin/subscriptions/expiring")
+    ]);
+
+    if (statsRes.status === "fulfilled" && statsRes.value) {
+      const stats = statsRes.value;
+      execDashboardState.stats = stats;
+
+      const elTotal = document.getElementById("admin-stat-total-users");
+      if (elTotal) elTotal.textContent = stats.total_users;
+
+      const elActive = document.getElementById("admin-stat-active-subs");
+      if (elActive) elActive.textContent = stats.users_with_active_bot !== undefined ? stats.users_with_active_bot : stats.active_subscriptions;
+
+      const elUnlinked = document.getElementById("admin-stat-unlinked-users");
+      if (elUnlinked) elUnlinked.textContent = stats.users_unlinked !== undefined ? stats.users_unlinked : 0;
+
+      const elExpired = document.getElementById("admin-stat-expired-subs");
+      if (elExpired) elExpired.textContent = stats.expired_subscriptions;
+
+      const elTg = document.getElementById("admin-stat-total-tg");
+      if (elTg) {
+        if (stats.banned_telegram_accounts) {
+          elTg.innerHTML = `<span style="color: #4ade80;">${stats.active_telegram_accounts} شغال</span> <span style="font-size: 13px; color: #f87171;">/ ${stats.banned_telegram_accounts} محظور</span>`;
+        } else {
+          elTg.textContent = `${stats.active_telegram_accounts || 0} شغال`;
+        }
+      }
+
+      const elPay = document.getElementById("admin-stat-pending-payments");
+      if (elPay) elPay.textContent = stats.pending_payments;
+
+      const elPubToday = document.getElementById("admin-stat-published-today");
+      if (elPubToday) elPubToday.textContent = (stats.total_published_today || 0).toLocaleString("en-US");
+
+      const elPubMonth = document.getElementById("admin-stat-published-month");
+      if (elPubMonth) elPubMonth.textContent = (stats.total_published_month || 0).toLocaleString("en-US");
+
+      const elSuccessRate = document.getElementById("admin-stat-success-rate");
+      if (elSuccessRate) elSuccessRate.textContent = `${stats.success_rate !== undefined ? stats.success_rate : 100}%`;
+
+      const elActiveCamp = document.getElementById("admin-stat-active-campaigns");
+      if (elActiveCamp) elActiveCamp.textContent = stats.active_campaigns_now !== undefined ? stats.active_campaigns_now : 0;
+    }
+
+    if (usersRes.status === "fulfilled" && Array.isArray(usersRes.value)) {
+      execDashboardState.users = usersRes.value;
+      currentAdminUsers = usersRes.value;
+      adminUsersData = usersRes.value;
+      window.currentAdminUsers = currentAdminUsers;
+      window.adminUsersData = currentAdminUsers;
+    }
+    if (paymentsRes.status === "fulfilled" && Array.isArray(paymentsRes.value)) {
+      execDashboardState.payments = paymentsRes.value;
+      currentAdminPayments = paymentsRes.value;
+    }
+    if (campsRes.status === "fulfilled" && campsRes.value?.tasks) {
+      execDashboardState.campaigns = campsRes.value.tasks;
+    }
+    if (broadcastsRes.status === "fulfilled" && broadcastsRes.value?.campaigns) {
+      execDashboardState.broadcasts = broadcastsRes.value.campaigns;
+    }
+    if (sysRes.status === "fulfilled" && sysRes.value) {
+      execDashboardState.systemStats = sysRes.value;
+    }
+    if (expRes.status === "fulfilled" && expRes.value) {
+      execDashboardState.expiring = expRes.value;
+    }
+
+    execDashboardState.lastSyncedAt = Date.now();
+    updateAdminLastSyncLabel();
+    updateSidebarNavBadges();
+    renderExecutiveAnalytics();
   } catch (error) {
     console.error("Failed to load admin stats:", error);
   }
 }
 
 // ==========================================
-// 6. CRYPTO PAYMENTS ENGINE
+// 6. CRYPTO PAYMENTS ENGINE (WITH FILTER, SORT & CSV)
 // ==========================================
+let currentAdminPayments = [];
+let currentPaymentStatusFilter = "all";
+let currentPaymentsSort = { key: "created_at", dir: "desc" };
+
+window.setPaymentStatusFilter = function(status, btn) {
+  currentPaymentStatusFilter = status || "all";
+  document.querySelectorAll("[data-pay-filter]").forEach(el => {
+    el.classList.toggle("active", el.getAttribute("data-pay-filter") === currentPaymentStatusFilter);
+  });
+  if (btn) btn.classList.add("active");
+  renderAdminPaymentsView();
+};
+
+window.togglePaymentsSort = function(key) {
+  if (currentPaymentsSort.key === key) {
+    currentPaymentsSort.dir = currentPaymentsSort.dir === "asc" ? "desc" : "asc";
+  } else {
+    currentPaymentsSort = { key, dir: key === "id" || key === "created_at" ? "desc" : "asc" };
+  }
+  renderAdminPaymentsView();
+};
+
+window.exportPaymentsCSV = function() {
+  const rows = [["ID", "Email", "Plan", "TxID", "Status", "Created At"]];
+  getFilteredSortedPayments().forEach(p => {
+    rows.push([p.id, p.email, p.plan_selected, p.txid, p.status, p.created_at]);
+  });
+  downloadCSVFile(`autotele-payments-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+};
+
+function getFilteredSortedPayments() {
+  const query = (document.getElementById("admin-payments-search")?.value || "").toLowerCase().trim();
+  const list = currentAdminPayments.filter(p => {
+    if (currentPaymentStatusFilter !== "all" && p.status !== currentPaymentStatusFilter) return false;
+    if (query) {
+      const hay = `${p.id} ${p.email || ""} ${p.txid || ""} ${p.plan_selected || ""} ${p.status || ""}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  const { key, dir } = currentPaymentsSort;
+  const mult = dir === "asc" ? 1 : -1;
+  return list.sort((a, b) => {
+    if (key === "id") return ((a.id || 0) - (b.id || 0)) * mult;
+    return String(a[key] || "").localeCompare(String(b[key] || "")) * mult;
+  });
+}
+
 async function loadAdminPayments() {
   const tbody = document.getElementById("admin-payments-table-body");
   const mobileContainer = document.getElementById("admin-payments-mobile-cards");
@@ -527,140 +1157,152 @@ async function loadAdminPayments() {
 
   try {
     const payments = await adminApiRequest("/admin/payments");
-    if (countBadge) countBadge.textContent = `${payments.length} معاملة`;
-
-    if (payments.length === 0) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="text-center">لا توجد إيصالات دفع مسجلة.</td></tr>`;
-      if (mobileContainer) mobileContainer.innerHTML = `<div style="text-align: center; padding: 24px; color: #708499;">لا توجد إيصالات دفع مسجلة حالياً.</div>`;
-      return;
-    }
-
-    if (tbody) tbody.innerHTML = "";
-    if (mobileContainer) mobileContainer.innerHTML = "";
-
-    payments.forEach(payment => {
-      let statusLabel = payment.status;
-      let statusClass = "";
-      let statusBadge = "";
-      if (payment.status === "pending") {
-        statusLabel = "قيد المراجعة";
-        statusClass = "gold-text";
-        statusBadge = `<span style="background: rgba(234, 179, 8, 0.15); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">🟡 قيد المراجعة</span>`;
-      } else if (payment.status === "approved") {
-        statusLabel = "مقبول ومفعل";
-        statusClass = "green-text";
-        statusBadge = `<span style="background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">🟢 مقبول ومفعل</span>`;
-      } else if (payment.status === "rejected") {
-        statusLabel = "مرفوض";
-        statusClass = "red-text";
-        statusBadge = `<span style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">🔴 مرفوض</span>`;
-      }
-
-      let planName = payment.plan_selected;
-      if (payment.plan_selected === "weekly") planName = "أسبوعي ($30)";
-      else if (payment.plan_selected === "monthly") planName = "شهري ($65)";
-      else if (payment.plan_selected === "half_year") planName = "6 شهور ($500)";
-      else if (payment.plan_selected === "yearly") planName = "سنوي ($999)";
-      else if (payment.plan_selected === "trial") planName = "تجريبي ($0)";
-
-      let actionButtons = "";
-      if (payment.status === "pending") {
-        actionButtons = `
-          <div class="action-btn-group">
-            <button type="button" class="btn-table btn-approve" onclick="approveCryptoPayment(${payment.id})">قبول وتفعيل</button>
-            <button type="button" class="btn-table btn-reject" onclick="rejectCryptoPayment(${payment.id})">رفض</button>
-          </div>
-        `;
-      } else {
-        actionButtons = `<span style="font-size: 11px; color: #708499;">لا توجد إجراءات</span>`;
-      }
-
-      // 1. Desktop Row
-      if (tbody) {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `
-          <td>${payment.id}</td>
-          <td>${escapeHtml(payment.email)}</td>
-          <td>${planName}</td>
-          <td style="font-family: monospace; font-size: 11px;">${escapeHtml(payment.txid)}</td>
-          <td>${payment.created_at}</td>
-          <td class="${statusClass}">${statusLabel}</td>
-          <td>${actionButtons}</td>
-        `;
-        tbody.appendChild(tr);
-
-        if (payment.status === "pending") {
-          const proxyTr = document.createElement("tr");
-          proxyTr.className = "proxy-form-row";
-          proxyTr.innerHTML = `
-            <td colspan="7" style="background: rgba(255, 255, 255, 0.015); border-top: none; padding: 12px 24px;">
-              <div class="proxy-fields" style="display: flex; gap: 15px; align-items: center; justify-content: flex-start; flex-wrap: wrap;">
-                <span style="font-size: 12px; font-weight: 600; color: #a5b4fc;">بيانات البروكسي المخصص (SOCKS5):</span>
-                <input type="text" id="proxy-host-${payment.id}" placeholder="Host (الخادم)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 160px;" />
-                <input type="number" id="proxy-port-${payment.id}" placeholder="Port (المنفذ)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 90px;" />
-                <input type="text" id="proxy-user-${payment.id}" placeholder="User (اسم المستخدم)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 130px;" />
-                <input type="password" id="proxy-pass-${payment.id}" placeholder="Pass (كلمة المرور)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 130px;" />
-              </div>
-            </td>
-          `;
-          tbody.appendChild(proxyTr);
-        }
-      }
-
-      // 2. Mobile Interactive Card
-      if (mobileContainer) {
-        let mobilePending = "";
-        if (payment.status === "pending") {
-          mobilePending = `
-            <div class="apc-proxy-box" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(165, 180, 252, 0.2); border-radius: 10px; padding: 10px; margin-top: 8px;">
-              <div style="font-size: 11.5px; font-weight: 700; color: #a5b4fc; margin-bottom: 6px;">بيانات البروكسي (SOCKS5):</div>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                <input type="text" id="m-proxy-host-${payment.id}" placeholder="Host (الخادم)" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
-                <input type="number" id="m-proxy-port-${payment.id}" placeholder="Port" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
-                <input type="text" id="m-proxy-user-${payment.id}" placeholder="User" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
-                <input type="password" id="m-proxy-pass-${payment.id}" placeholder="Pass" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
-              </div>
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px;">
-              <button type="button" class="btn-card-action btn-card-approve" onclick="approveCryptoPayment(${payment.id}, true)" style="background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); padding: 8px; border-radius: 8px; font-weight: 700; cursor: pointer;">
-                <span>✅ قبول وتفعيل</span>
-              </button>
-              <button type="button" class="btn-card-action btn-card-reject" onclick="rejectCryptoPayment(${payment.id})" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 8px; border-radius: 8px; font-weight: 700; cursor: pointer;">
-                <span>❌ رفض</span>
-              </button>
-            </div>
-          `;
-        }
-
-        const mCard = document.createElement("div");
-        mCard.className = "admin-payment-card";
-        mCard.innerHTML = `
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
-            <div>
-              <span style="font-family: monospace; font-weight: 800; font-size: 13px; color: #38bdf8;">معاملة #${payment.id}</span>
-              <div style="font-size: 13px; font-weight: 700; color: #fff; margin-top: 2px;">${escapeHtml(payment.email)}</div>
-            </div>
-            ${statusBadge}
-          </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.5); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 12px;">
-            <div><span style="color: #94a3b8;">الباقة: </span><strong style="color: #38bdf8;">${planName}</strong></div>
-            <div style="color: #64748b; font-size: 11px;">${payment.created_at}</div>
-          </div>
-          <div style="background: rgba(15, 23, 42, 0.7); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px;">
-            <span style="font-size: 10.5px; color: #94a3b8; display: block;">معرف التحويل (TxID):</span>
-            <code style="font-family: monospace; font-size: 11px; color: #e2e8f0; word-break: break-all; direction: ltr; display: block;">${escapeHtml(payment.txid)}</code>
-          </div>
-          ${mobilePending}
-        `;
-        mobileContainer.appendChild(mCard);
-      }
-    });
+    currentAdminPayments = Array.isArray(payments) ? payments : [];
+    execDashboardState.payments = currentAdminPayments;
+    updateAdminLastSyncLabel();
+    updateSidebarNavBadges();
+    if (countBadge) countBadge.textContent = `${currentAdminPayments.length} معاملة`;
+    renderAdminPaymentsView();
   } catch (error) {
     console.error("Failed to load admin payments:", error);
     if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="text-center red-text">فشل تحميل إيصالات الدفع.</td></tr>`;
     if (mobileContainer) mobileContainer.innerHTML = `<div style="text-align: center; padding: 24px; color: #f87171;">فشل تحميل إيصالات الدفع.</div>`;
   }
 }
+
+window.renderAdminPaymentsView = function() {
+  const tbody = document.getElementById("admin-payments-table-body");
+  const mobileContainer = document.getElementById("admin-payments-mobile-cards");
+  const countBadge = document.getElementById("payments-count-badge");
+  const payments = getFilteredSortedPayments();
+
+  if (countBadge) {
+    countBadge.textContent = payments.length === currentAdminPayments.length
+      ? `${payments.length} معاملة`
+      : `${payments.length} / ${currentAdminPayments.length} معاملة`;
+  }
+
+  if (payments.length === 0) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="padding: 28px; color: #94a3b8;">لا توجد إيصالات دفع مطابقة للتصفية الحالية.</td></tr>`;
+    if (mobileContainer) mobileContainer.innerHTML = `<div style="text-align: center; padding: 24px; color: #708499;">لا توجد إيصالات دفع مطابقة.</div>`;
+    return;
+  }
+
+  if (tbody) tbody.innerHTML = "";
+  if (mobileContainer) mobileContainer.innerHTML = "";
+
+  payments.forEach(payment => {
+    let statusLabel = payment.status;
+    let statusClass = "";
+    let statusBadge = "";
+    if (payment.status === "pending") {
+      statusLabel = "قيد المراجعة";
+      statusClass = "gold-text";
+      statusBadge = `<span style="background: rgba(234, 179, 8, 0.15); color: #eab308; border: 1px solid rgba(234, 179, 8, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">🟡 قيد المراجعة</span>`;
+    } else if (payment.status === "approved") {
+      statusLabel = "مقبول ومفعل";
+      statusClass = "green-text";
+      statusBadge = `<span style="background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">🟢 مقبول ومفعل</span>`;
+    } else if (payment.status === "rejected") {
+      statusLabel = "مرفوض";
+      statusClass = "red-text";
+      statusBadge = `<span style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">🔴 مرفوض</span>`;
+    }
+
+    const planInfo = ADMIN_PLAN_CATALOG[payment.plan_selected];
+    const planName = planInfo ? planInfo.label : escapeHtml(payment.plan_selected);
+
+    let actionButtons = "";
+    if (payment.status === "pending") {
+      actionButtons = `
+        <div class="action-btn-group">
+          <button type="button" class="btn-table btn-approve" onclick="approveCryptoPayment(${payment.id})">قبول وتفعيل</button>
+          <button type="button" class="btn-table btn-reject" onclick="rejectCryptoPayment(${payment.id})">رفض</button>
+        </div>
+      `;
+    } else {
+      actionButtons = `<span style="font-size: 11px; color: #708499;">لا توجد إجراءات</span>`;
+    }
+
+    if (tbody) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td class="tnum">#${payment.id}</td>
+        <td>${escapeHtml(payment.email)}</td>
+        <td style="white-space: nowrap;">${planName}</td>
+        <td class="mono-code" style="font-size: 11px; max-width: 175px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(payment.txid)}">${escapeHtml(payment.txid)}</td>
+        <td class="tnum" style="white-space: nowrap; direction: ltr;">${escapeHtml(payment.created_at)}</td>
+        <td class="${statusClass}">${statusBadge || statusLabel}</td>
+        <td style="text-align: center;">${actionButtons}</td>
+      `;
+      tbody.appendChild(tr);
+
+      if (payment.status === "pending") {
+        const proxyTr = document.createElement("tr");
+        proxyTr.className = "proxy-form-row";
+        proxyTr.innerHTML = `
+          <td colspan="7" style="background: rgba(255, 255, 255, 0.015); border-top: none; padding: 12px 24px;">
+            <div class="proxy-fields" style="display: flex; gap: 15px; align-items: center; justify-content: flex-start; flex-wrap: wrap;">
+              <span style="font-size: 12px; font-weight: 600; color: #a5b4fc;">بيانات البروكسي المخصص (SOCKS5):</span>
+              <input type="text" id="proxy-host-${payment.id}" placeholder="Host (الخادم)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 160px;" />
+              <input type="number" id="proxy-port-${payment.id}" placeholder="Port (المنفذ)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 90px;" />
+              <input type="text" id="proxy-user-${payment.id}" placeholder="User (اسم المستخدم)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 130px;" />
+              <input type="password" id="proxy-pass-${payment.id}" placeholder="Pass (كلمة المرور)" style="background-color: #17212b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 12px; color: #fff; font-size: 13px; outline: none; width: 130px;" />
+            </div>
+          </td>
+        `;
+        tbody.appendChild(proxyTr);
+      }
+    }
+
+    if (mobileContainer) {
+      let mobilePending = "";
+      if (payment.status === "pending") {
+        mobilePending = `
+          <div class="apc-proxy-box" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(165, 180, 252, 0.2); border-radius: 10px; padding: 10px; margin-top: 8px;">
+            <div style="font-size: 11.5px; font-weight: 700; color: #a5b4fc; margin-bottom: 6px;">بيانات البروكسي (SOCKS5):</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+              <input type="text" id="m-proxy-host-${payment.id}" placeholder="Host (الخادم)" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
+              <input type="number" id="m-proxy-port-${payment.id}" placeholder="Port" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
+              <input type="text" id="m-proxy-user-${payment.id}" placeholder="User" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
+              <input type="password" id="m-proxy-pass-${payment.id}" placeholder="Pass" style="background: #17212b; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 12px; width: 100%; box-sizing: border-box;" />
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px;">
+            <button type="button" class="btn-card-action btn-card-approve" onclick="approveCryptoPayment(${payment.id}, true)" style="background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); padding: 8px; border-radius: 8px; font-weight: 700; cursor: pointer;">
+              <span>✅ قبول وتفعيل</span>
+            </button>
+            <button type="button" class="btn-card-action btn-card-reject" onclick="rejectCryptoPayment(${payment.id})" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 8px; border-radius: 8px; font-weight: 700; cursor: pointer;">
+              <span>❌ رفض</span>
+            </button>
+          </div>
+        `;
+      }
+
+      const mCard = document.createElement("div");
+      mCard.className = "admin-payment-card";
+      mCard.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+          <div>
+            <span style="font-family: monospace; font-weight: 800; font-size: 13px; color: #38bdf8;">معاملة #${payment.id}</span>
+            <div style="font-size: 13px; font-weight: 700; color: #fff; margin-top: 2px;">${escapeHtml(payment.email)}</div>
+          </div>
+          ${statusBadge}
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.5); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 12px;">
+          <div><span style="color: #94a3b8;">الباقة: </span><strong style="color: #38bdf8;">${planName}</strong></div>
+          <div style="color: #64748b; font-size: 11px;">${escapeHtml(payment.created_at)}</div>
+        </div>
+        <div style="background: rgba(15, 23, 42, 0.7); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px;">
+          <span style="font-size: 10.5px; color: #94a3b8; display: block;">معرف التحويل (TxID):</span>
+          <code style="font-family: monospace; font-size: 11px; color: #e2e8f0; word-break: break-all; direction: ltr; display: block;">${escapeHtml(payment.txid)}</code>
+        </div>
+        ${mobilePending}
+      `;
+      mobileContainer.appendChild(mCard);
+    }
+  });
+};
 
 window.approveCryptoPayment = async function(paymentId, isMobile = false) {
   if (!confirm("هل أنت متأكد من قبول هذا الإيصال وتفعيل الاشتراك للمستخدم؟")) return;
@@ -724,6 +1366,23 @@ let adminUsersData = [];
 window.currentAdminUsers = currentAdminUsers;
 window.adminUsersData = currentAdminUsers;
 let currentAdminUserFilter = 'all';
+let adminUsersViewMode = localStorage.getItem("admin_users_view_mode") || "cards";
+
+window.setAdminUsersViewMode = function(mode) {
+  adminUsersViewMode = mode === "rows" ? "rows" : "cards";
+  localStorage.setItem("admin_users_view_mode", adminUsersViewMode);
+  const btnCards = document.getElementById("btn-users-view-cards");
+  const btnRows = document.getElementById("btn-users-view-rows");
+  if (btnCards) btnCards.classList.toggle("active", adminUsersViewMode === "cards");
+  if (btnRows) btnRows.classList.toggle("active", adminUsersViewMode === "rows");
+  const cardsGrid = document.getElementById("admin-users-cards-grid");
+  const tableWrap = document.getElementById("admin-users-table-wrapper");
+  if (cardsGrid) cardsGrid.classList.toggle("hidden", adminUsersViewMode !== "cards");
+  if (tableWrap) tableWrap.classList.toggle("hidden", adminUsersViewMode !== "rows");
+  if (typeof renderFilteredAdminUsers === "function" && Array.isArray(currentAdminUsers) && currentAdminUsers.length > 0) {
+    renderFilteredAdminUsers();
+  }
+};
 
 function updateTriageChipCounts(users) {
   const cAll = users.length;
@@ -945,7 +1604,13 @@ function renderFilteredAdminUsers() {
       if (!isUnlinked) return false;
     }
 
-    // 2. Search Query Filter
+    // 2. Plan & Search Filters
+    const planSelectVal = document.getElementById("admin-users-plan-filter")?.value || "all";
+    if (planSelectVal !== "all") {
+      const normalizedPlan = user.subscription_plan === "weekly" ? "biweekly" : (user.subscription_plan || "trial");
+      if (normalizedPlan !== planSelectVal) return false;
+    }
+
     if (query) {
       const rawName = user.full_name || user.email.split('@')[0];
       const searchKeywords = `${rawName} ${user.email} ${(user.phones || []).join(' ')} #${user.id} ${user.operational_label || ''} ${user.last_login_ip || ''} ${(user.ip_addresses || []).join(' ')} ${user.notes || ''}`.toLowerCase();
@@ -955,11 +1620,40 @@ function renderFilteredAdminUsers() {
     return true;
   });
 
+  // Sort Users cleanly
+  const sortMode = document.getElementById("admin-users-sort")?.value || "id_desc";
+  filtered.sort((a, b) => {
+    if (sortMode === "id_asc") return (a.id || 0) - (b.id || 0);
+    if (sortMode === "expiry_asc") {
+      const da = a.subscription_end ? new Date(a.subscription_end.replace(" ", "T")).getTime() : Number.MAX_SAFE_INTEGER;
+      const db = b.subscription_end ? new Date(b.subscription_end.replace(" ", "T")).getTime() : Number.MAX_SAFE_INTEGER;
+      return da - db;
+    }
+    if (sortMode === "engines_desc") {
+      return (b.telegram_accounts_count || 0) - (a.telegram_accounts_count || 0);
+    }
+    return (b.id || 0) - (a.id || 0);
+  });
+
+  window.lastFilteredAdminUsers = filtered;
+
+  const cardsGrid = document.getElementById("admin-users-cards-grid");
+  const tableWrap = document.getElementById("admin-users-table-wrapper");
+  const btnCards = document.getElementById("btn-users-view-cards");
+  const btnRows = document.getElementById("btn-users-view-rows");
+  const isCardsMode = adminUsersViewMode !== "rows";
+  if (btnCards) btnCards.classList.toggle("active", isCardsMode);
+  if (btnRows) btnRows.classList.toggle("active", !isCardsMode);
+  if (cardsGrid) cardsGrid.classList.toggle("hidden", !isCardsMode);
+  if (tableWrap) tableWrap.classList.toggle("hidden", isCardsMode);
+
   if (tbody) tbody.innerHTML = "";
+  if (cardsGrid) cardsGrid.innerHTML = "";
   if (mobileContainer) mobileContainer.innerHTML = "";
 
   if (filtered.length === 0) {
     if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="padding: 32px; color: #708499;">لا توجد حسابات مطابقة للفلتر المحدد.</td></tr>`;
+    if (cardsGrid) cardsGrid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 36px; color: #94a3b8; border: 1px dashed rgba(148,163,184,0.2); border-radius: 14px;">لا توجد حسابات مطابقة للفلتر المحدد.</div>`;
     if (mobileContainer) mobileContainer.innerHTML = `<div style="text-align: center; padding: 32px; color: #708499;">لا توجد حسابات مطابقة للفلتر المحدد.</div>`;
     return;
   }
@@ -1178,8 +1872,85 @@ function renderFilteredAdminUsers() {
       `;
     }
 
-    // 8. Populate Desktop Table Row
-    if (tbody) {
+    // 8. Populate Active Desktop Mode (Grid Block Cards OR Separated Table Rows — prevents duplicate dropdown IDs)
+    if (cardsGrid && isCardsMode) {
+      let cardTone = "tone-muted";
+      if (user.is_archived) {
+        cardTone = user.archive_type === "security_blocked" ? "tone-danger" : "tone-muted";
+      } else if (isPending) {
+        cardTone = "tone-warning";
+      } else if (user.operational_status === "banned" || user.operational_status === "error" || user.has_banned_bot || user.is_sub_expired || user.subscription_status === "expired") {
+        cardTone = "tone-danger";
+      } else if (user.operational_status === "active" || user.operational_status === "partially_active") {
+        cardTone = "tone-active";
+      }
+
+      const bCard = document.createElement("article");
+      bCard.className = `adm-user-block-card ${cardTone}`;
+      bCard.title = "اضغط لعرض كافة بيانات المشترك، الـ IP، البصمة الرقمية والتشخيص";
+      bCard.onclick = function(e) {
+        if (e.target.closest(".user-action-cell") || e.target.closest(".user-dropdown-wrapper") || e.target.closest("button")) return;
+        openUserDiagnosticsModal(user.id);
+      };
+
+      const quickToolsHtml = user.is_archived
+        ? `<button type="button" class="adm-u-pill-btn" onclick="event.stopPropagation(); openUserDiagnosticsModal(${user.id})">ملف الأرشيف</button>`
+        : isPending
+          ? `<button type="button" class="adm-u-pill-btn" onclick="event.stopPropagation(); openUserDiagnosticsModal(${user.id})">فحص الطلب</button>`
+          : `
+            <button type="button" class="adm-u-pill-btn" onclick="event.stopPropagation(); openUserDiagnosticsModal(${user.id})">تشخيص</button>
+            <button type="button" class="adm-u-pill-btn" onclick="event.stopPropagation(); openAdminEditModal(${user.id})">تعديل الباقة</button>
+          `;
+
+      bCard.innerHTML = `
+        <div class="adm-u-card-head">
+          <div class="adm-u-ident">
+            <div class="adm-u-avatar">${escapeHtml(initials)}</div>
+            <div class="adm-u-name-block">
+              <div class="adm-u-name-line">
+                <strong class="adm-u-name">${escapeHtml(rawName)}</strong>
+                ${roleTag}
+              </div>
+              <div class="adm-u-email">${escapeHtml(user.email)}</div>
+            </div>
+          </div>
+          <div class="adm-u-head-right">
+            ${idBadge}
+            ${operationalBadge}
+          </div>
+        </div>
+
+        <div class="adm-u-subgrid">
+          <div class="adm-u-cell">
+            <span class="adm-u-cell-label">نوع الباقة والصلاحية</span>
+            <div class="adm-u-cell-body">
+              ${planBadge}
+              <div style="font-size: 11px;">${expiryShort}</div>
+            </div>
+          </div>
+          <div class="adm-u-cell">
+            <span class="adm-u-cell-label">أرقام الهواتف (تليجرام)</span>
+            <div class="adm-u-cell-body">${phoneCell}</div>
+          </div>
+          <div class="adm-u-cell">
+            <span class="adm-u-cell-label">محركات البوت السحابية</span>
+            <div class="adm-u-cell-body">${tgEnginesCell}</div>
+          </div>
+          <div class="adm-u-cell">
+            <span class="adm-u-cell-label">البروكسي / آخر IP</span>
+            <div class="adm-u-cell-body mono-code" style="font-size: 11px; color: #94a3b8;">
+              <span>${escapeHtml(user.proxy_host ? `${user.proxy_host}:${user.proxy_port || ""}` : (user.last_login_ip || "غير محدد"))}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="adm-u-card-foot">
+          <div class="adm-u-quick-links">${quickToolsHtml}</div>
+          ${desktopActionCell}
+        </div>
+      `;
+      cardsGrid.appendChild(bCard);
+    } else if (tbody) {
       const tr = document.createElement("tr");
       tr.style.cursor = "pointer";
       tr.title = "اضغط لعرض كافة بيانات المشترك، الـ IP، البصمة الرقمية والتشخيص 🔍";
@@ -3098,8 +3869,9 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Refresh stats every 30 seconds if stats tab is active
+  // Refresh stats every 30 seconds if stats tab is active and auto-refresh is enabled
   setInterval(() => {
+    if (!adminAutoRefreshEnabled) return;
     const dashboardVisible = !document.getElementById("dashboard-view").classList.contains("hidden");
     const statsTabActive = document.querySelector('.nav-tab[data-tab="tab-stats"]')?.classList.contains("active");
     if (dashboardVisible && statsTabActive) {
@@ -3110,6 +3882,27 @@ document.addEventListener("DOMContentLoaded", () => {
   // Initialize mobile header scroll behavior
   initMobileHeaderScroll();
 });
+
+window.exportUsersCSV = function() {
+  const list = Array.isArray(window.lastFilteredAdminUsers) && window.lastFilteredAdminUsers.length
+    ? window.lastFilteredAdminUsers
+    : (currentAdminUsers || []);
+  const rows = [["ID", "Name", "Email", "Plan", "Status", "Operational", "Engines", "Remaining Days", "Subscription End"]];
+  list.forEach(u => {
+    rows.push([
+      u.id,
+      u.full_name || "",
+      u.email || "",
+      u.subscription_plan || "",
+      u.subscription_status || "",
+      u.operational_label || u.operational_status || "",
+      u.telegram_accounts_count || 0,
+      u.remaining_days ?? 0,
+      u.subscription_end || ""
+    ]);
+  });
+  downloadCSVFile(`autotele-users-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+};
 
 // ==========================================
 // TROUBLESHOOTING & SYSTEM DIAGNOSTICS HUB
@@ -3324,7 +4117,7 @@ async function loadSubscriptionsLifecycle() {
           const alertExpired = u.alert_expired_sent ? "🔴 تم الإرسال" : "⚪ معلق";
           const shutdownText = u.shutdown_executed ? "🔒 تم الإيقاف" : "🔓 نشط";
           
-          const expDate = new Date(u.end_date).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' });
+          const expDate = new Date(u.end_date).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
           
           return `
             <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.04);">
@@ -3354,7 +4147,7 @@ async function loadSubscriptionsLifecycle() {
           else if (log.type === "24_hours_before") typeText = "⏳ قبل 24 ساعة";
           else if (log.type === "expired") typeText = "❌ عند الانتهاء";
           
-          const sentDate = new Date(log.sent_at).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' });
+          const sentDate = new Date(log.sent_at).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
           const statusBadge = log.success 
             ? `<span class="badge" style="background: rgba(39, 201, 63, 0.12); color: #27c93f;">ناجح</span>`
             : `<span class="badge" style="background: rgba(225, 29, 72, 0.12); color: #e11d48;">فاشل</span>`;
@@ -3422,6 +4215,16 @@ function initMobileHeaderScroll() {
 // ==========================================
 let campaignsInterval = null;
 let currentAdminCampaigns = [];
+let currentCampaignStatusFilter = "all";
+
+window.setCampaignStatusFilter = function(status, btn) {
+  currentCampaignStatusFilter = status || "all";
+  document.querySelectorAll("[data-camp-filter]").forEach(el => {
+    el.classList.toggle("active", el.getAttribute("data-camp-filter") === currentCampaignStatusFilter);
+  });
+  if (btn) btn.classList.add("active");
+  renderAdminCampaignsTable();
+};
 
 function startCampaignsPolling() {
   if (campaignsInterval) clearInterval(campaignsInterval);
@@ -3439,6 +4242,24 @@ function stopCampaignsPolling() {
 }
 window.stopCampaignsPolling = stopCampaignsPolling;
 
+function normalizeCampaignRecord(t) {
+  const taskId = t.id ?? t.task_id ?? 0;
+  const rawStatus = (t.status || "").toLowerCase();
+  const normStatus = (rawStatus === "processing" || rawStatus === "active") ? "running" : rawStatus;
+  const cur = t.completed_count ?? t.progress_current ?? 0;
+  const tgt = t.target_count ?? t.progress_target ?? 0;
+  return {
+    ...t,
+    _taskId: taskId,
+    _userId: t.tenant_id ?? t.user_id ?? 0,
+    _typeLabel: t.campaign_type_label || t.task_type || t.campaign_type || "نشر",
+    _status: normStatus,
+    _cur: cur,
+    _tgt: tgt,
+    _timeStr: t.created_at || t.start_time || t.scheduled_time || "--"
+  };
+}
+
 async function loadAdminActiveCampaigns(isManual = false) {
   const tbody = document.getElementById("admin-campaigns-table-body");
   if (isManual && tbody) {
@@ -3451,8 +4272,17 @@ async function loadAdminActiveCampaigns(isManual = false) {
       throw new Error(res?.detail || "فشل جلب المهام والحملات الحية");
     }
 
-    const summary = res.summary || {};
-    currentAdminCampaigns = res.tasks || [];
+    currentAdminCampaigns = (res.tasks || []).map(normalizeCampaignRecord);
+    execDashboardState.campaigns = currentAdminCampaigns;
+    updateAdminLastSyncLabel();
+
+    const computedSummary = {
+      running: currentAdminCampaigns.filter(t => t._status === "running").length,
+      pending: currentAdminCampaigns.filter(t => t._status === "pending").length,
+      completed: currentAdminCampaigns.filter(t => t._status === "completed").length,
+      failed: currentAdminCampaigns.filter(t => t._status === "failed" || t._status === "stopped" || t._status === "cancelled").length
+    };
+    const summary = res.summary || computedSummary;
 
     const elRunning = document.getElementById("campaigns-stat-running");
     const elPending = document.getElementById("campaigns-stat-pending");
@@ -3464,6 +4294,7 @@ async function loadAdminActiveCampaigns(isManual = false) {
     if (elCompleted) elCompleted.textContent = summary.completed || 0;
     if (elFailed) elFailed.textContent = summary.failed || 0;
 
+    setNavBadgeCount("nav-badge-campaigns", (summary.running || 0) + (summary.pending || 0), false);
     renderAdminCampaignsTable();
     if (isManual) {
       showToast("تم تحديث المهام والحملات الحية بنجاح ✅", "success", 2000);
@@ -3485,22 +4316,21 @@ function renderAdminCampaignsTable() {
   if (!tbody) return;
 
   const searchQuery = (document.getElementById("admin-campaigns-search")?.value || "").toLowerCase().trim();
-  let tasks = currentAdminCampaigns;
-
-  if (searchQuery) {
-    tasks = tasks.filter(t => {
-      const matchStr = `${t.task_id} ${t.user_email || ''} ${t.user_name || ''} ${t.task_type || ''} ${t.status || ''} ${t.result_summary || ''}`.toLowerCase();
-      return matchStr.includes(searchQuery);
-    });
-  }
+  let tasks = currentAdminCampaigns.filter(t => {
+    if (currentCampaignStatusFilter !== "all" && t._status !== currentCampaignStatusFilter) return false;
+    if (searchQuery) {
+      const matchStr = `${t._taskId} ${t.user_email || ''} ${t.user_name || ''} ${t._typeLabel} ${t._status} ${t.result_summary || ''}`.toLowerCase();
+      if (!matchStr.includes(searchQuery)) return false;
+    }
+    return true;
+  });
 
   if (tasks.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="8" class="text-center" style="padding: 32px 16px; color: #94a3b8;">
-          <div style="font-size: 26px; margin-bottom: 6px;">🕹️</div>
-          <div style="font-weight: 600; color: #cbd5e1;">لا توجد مهام أو حملات مطابقة حالياً</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">كافة العمليات خاملة أو تم اكتمالها بنجاح.</div>
+          <div style="font-weight: 700; color: #cbd5e1;">لا توجد مهام أو حملات مطابقة حالياً</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">كافة العمليات خاملة أو مكتملة في النطاق المحدد.</div>
         </td>
       </tr>
     `;
@@ -3508,15 +4338,13 @@ function renderAdminCampaignsTable() {
   }
 
   tbody.innerHTML = tasks.map(t => {
-    // Campaign Type translation
-    let typeDisplay = t.task_type || "نشر";
-    if (t.task_type === "forward") typeDisplay = "🔄 إعادة توجيه (Forward)";
-    else if (t.task_type === "bulk_send") typeDisplay = "📢 نشر إعلاني (Bulk Send)";
-    else if (t.task_type === "join") typeDisplay = "📥 انضمام قنوات (Auto Join)";
+    let typeDisplay = escapeHtml(t._typeLabel);
+    if (t.task_type === "forward") typeDisplay = "إعادة توجيه (Forward)";
+    else if (t.task_type === "bulk_send") typeDisplay = "نشر إعلاني (Bulk Send)";
+    else if (t.task_type === "join") typeDisplay = "انضمام قنوات (Auto Join)";
 
-    // Status Badge
     let statusBadge = '';
-    const st = (t.status || "").toLowerCase();
+    const st = t._status;
     if (st === "running") {
       statusBadge = `<span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 11px; padding: 3px 8px; border-radius: 6px;"><span style="width: 6px; height: 6px; border-radius: 50%; background: #10b981; display: inline-block; margin-left: 4px;"></span>قيد النشر</span>`;
     } else if (st === "pending") {
@@ -3531,15 +4359,14 @@ function renderAdminCampaignsTable() {
       statusBadge = `<span class="badge" style="background: rgba(255, 255, 255, 0.08); color: #ccc; font-size: 11px; padding: 3px 8px; border-radius: 6px;">${escapeHtml(st)}</span>`;
     }
 
-    // Progress Bar
-    const cur = t.progress_current || 0;
-    const tgt = t.progress_target || 0;
+    const cur = t._cur;
+    const tgt = t._tgt;
     const pct = t.progress_pct !== undefined ? t.progress_pct : (tgt > 0 ? Math.min(100, Math.round((cur / tgt) * 100)) : 0);
     const barColor = st === "failed" ? "#ef4444" : (st === "completed" ? "#3b82f6" : "#10b981");
 
     const progressCell = `
       <div style="min-width: 140px;">
-        <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; color: #cbd5e1;">
+        <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; color: #cbd5e1;" class="tnum">
           <span>${cur} / ${tgt}</span>
           <strong style="color: ${barColor};">${pct}%</strong>
         </div>
@@ -3549,28 +4376,24 @@ function renderAdminCampaignsTable() {
       </div>
     `;
 
-    // Time info
-    const timeStr = t.start_time || t.scheduled_time || "--";
-
-    // Stop action button
     const canStop = t.can_stop || st === "running" || st === "pending";
     const actionCell = canStop
-      ? `<button type="button" class="btn btn-sm btn-danger" onclick="stopAdminCampaignTask(${t.task_id})" style="padding: 4px 8px; font-size: 11px; border-radius: 6px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); cursor: pointer;" title="إيقاف المهمة فوراً">🛑 إيقاف فوري</button>`
+      ? `<button type="button" class="btn btn-sm btn-danger" onclick="stopAdminCampaignTask(${t._taskId})" style="padding: 4px 8px; font-size: 11px; border-radius: 6px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); cursor: pointer;" title="إيقاف المهمة فوراً">🛑 إيقاف فوري</button>`
       : `<span style="color: #64748b; font-size: 11px;">-</span>`;
 
-    const userNameDisplay = t.user_name ? `${escapeHtml(t.user_name)} (${escapeHtml(t.user_email)})` : escapeHtml(t.user_email || `User #${t.user_id}`);
+    const userNameDisplay = t.user_name ? `${escapeHtml(t.user_name)} (${escapeHtml(t.user_email)})` : escapeHtml(t.user_email || `Tenant #${t._userId}`);
 
     return `
       <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-        <td style="font-family: monospace; font-weight: 700; color: #38bdf8;">#${t.task_id}</td>
+        <td class="mono-code" style="font-weight: 700; color: #38bdf8;">#${t._taskId}</td>
         <td>
           <div style="font-size: 12.5px; font-weight: 600; color: #fff;">${userNameDisplay}</div>
-          <div style="font-size: 11px; color: #64748b; font-family: monospace;">User ID: ${t.user_id}</div>
+          <div class="mono-code" style="font-size: 11px; color: #64748b;">Tenant: ${t._userId}</div>
         </td>
         <td style="font-size: 12px; color: #cbd5e1;">${typeDisplay}</td>
         <td>${progressCell}</td>
         <td>${statusBadge}</td>
-        <td style="font-size: 11px; color: #94a3b8; direction: ltr; text-align: right;">${escapeHtml(timeStr)}</td>
+        <td class="tnum" style="font-size: 11px; color: #94a3b8; direction: ltr; text-align: right;">${escapeHtml(t._timeStr)}</td>
         <td style="font-size: 11.5px; color: #94a3b8; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(t.result_summary || '')}">
           ${escapeHtml(t.result_summary || '-')}
         </td>
