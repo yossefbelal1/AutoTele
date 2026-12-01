@@ -22,7 +22,8 @@ import logging
 import random
 import re
 import time
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from ad_template_library import (
@@ -40,9 +41,12 @@ from channel_intelligence import PublishingChannelContext, get_publishing_channe
 
 logger = logging.getLogger(__name__)
 
-# In-memory fallback history per (tenant_id, publishing_channel_id) for test/Redis-less runs
+# In-memory fallback history & attribution dedup strictly keyed per tenant_id
 _LOCAL_AD_HISTORY: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
 _LOCAL_AD_HISTORY_MAX = 30
+_LOCAL_JOIN_DEDUP: Dict[Tuple[int, int], Dict[int, float]] = {}
+_LOCAL_REALTIME_JOIN_COUNTER: Dict[Tuple[int, int], int] = {}
+AD_ATTRIBUTION_WINDOW_SECONDS = 21600  # 6 hours attribution window
 
 # Known placeholder tokens to guarantee no unresolved placeholders ever leak
 _KNOWN_PLACEHOLDERS_RE = re.compile(
@@ -154,13 +158,22 @@ def _is_milestone_verified(campaign_context: Optional[Dict[str, Any]]) -> bool:
     return bool(str(campaign_context.get("milestone") or "").strip())
 
 
+def _is_new_content_verified(campaign_context: Optional[Dict[str, Any]]) -> bool:
+    if not campaign_context:
+        return False
+    return bool(
+        campaign_context.get("has_new_content") is True
+        or str(campaign_context.get("new_content") or "").strip()
+    )
+
+
 def validate_template_credibility(
     spec: AdTemplateSpec,
     campaign_context: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """
     Ensure every selected template satisfies real urgency & credibility rules:
-      - Never invent limited seats, countdowns, unverified free claims, events, or milestones.
+      - Never invent limited seats, countdowns, unverified free claims, events, milestones, or new content.
     """
     if not spec.enabled:
         return False
@@ -176,6 +189,8 @@ def validate_template_credibility(
         return _is_event_verified(campaign_context)
     if urgency == "verified_milestone":
         return _is_milestone_verified(campaign_context)
+    if urgency == "verified_new_content":
+        return _is_new_content_verified(campaign_context)
     return True
 
 
@@ -435,8 +450,9 @@ def render_ad_template(
         res = res.replace("{extra_link}", safe_extra).replace("[extra_link]", safe_extra)
         res = res.replace("{extra_target_link}", safe_extra).replace("[extra_target_link]", safe_extra)
 
-    # Sweep any accidental remaining known placeholders
+    # Sweep any accidental remaining known placeholders and duplicate "قناة قناة"
     res = _KNOWN_PLACEHOLDERS_RE.sub("", res)
+    res = re.sub(r"\b(قناة|قناه)\s+(?:قناة|قناه)\b", r"\1", res)
     res = re.sub(r"[ \t]{2,}", " ", res)
 
     # 6. Safe markdown conversions (preserving legacy compatibility)
@@ -546,18 +562,22 @@ async def record_ad_publication(
     channel_category: str,
     rendered_text: str,
     campaign_id: Optional[int] = None,
+    event_id: Optional[str] = None,
 ) -> None:
-    """Persist publication record for anti-repetition and usage telemetry (fail-open)."""
+    """Persist publication record for anti-repetition and usage telemetry (fail-open & idempotent)."""
     body, _ = extract_body_and_links(rendered_text)
     opening = extract_opening_phrase(body, num_words=3)
     body_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
     now_ts = time.time()
+    pub_event_id = event_id or str(uuid.uuid4())
 
     if publishing_channel_id is not None:
         entry = {
+            "event_id": pub_event_id,
             "template_id": template_id,
             "marketing_angle": marketing_angle,
             "category": category,
+            "channel_category": channel_category,
             "opening_phrase": opening,
             "rendered_body": body,
             "rendered_body_hash": body_hash,
@@ -567,9 +587,10 @@ async def record_ad_publication(
         }
         mem_key = (tenant_id, publishing_channel_id)
         mem_list = _LOCAL_AD_HISTORY.setdefault(mem_key, [])
-        mem_list.insert(0, entry)
-        if len(mem_list) > _LOCAL_AD_HISTORY_MAX:
-            del mem_list[_LOCAL_AD_HISTORY_MAX:]
+        if not any(existing.get("event_id") == pub_event_id for existing in mem_list):
+            mem_list.insert(0, entry)
+            if len(mem_list) > _LOCAL_AD_HISTORY_MAX:
+                del mem_list[_LOCAL_AD_HISTORY_MAX:]
 
         try:
             from cache_manager import append_channel_ad_history_cache
@@ -637,6 +658,7 @@ async def record_template_conversion_event(
 ) -> None:
     """
     Record measurable clicks or actual joins (NEVER views) for performance weighting.
+    Uses atomic UPSERT on PostgreSQL and cleanly supports mocked sessions in tests.
     """
     if clicks_delta <= 0 and joins_delta <= 0:
         return
@@ -644,19 +666,63 @@ async def record_template_conversion_event(
         return
     try:
         from sqlalchemy import select
+        from sqlalchemy.ext.asyncio import AsyncSession
         from db_manager import AdTemplatePerformance
+
+        cat = channel_category or "general"
+        if isinstance(session, AsyncSession):
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+            now_dt = datetime.now(timezone.utc)
+            stmt_upsert = (
+                pg_insert(AdTemplatePerformance)
+                .values(
+                    telegram_account_id=tenant_id,
+                    template_id=template_id,
+                    marketing_angle=marketing_angle,
+                    channel_category=cat,
+                    usage_count=1,
+                    link_clicks=max(0, clicks_delta),
+                    actual_joins=max(0, joins_delta),
+                    conversion_rate=0.0,
+                    last_used_at=now_dt,
+                    updated_at=now_dt,
+                )
+                .on_conflict_do_update(
+                    constraint="uq_ad_perf_tenant_tmpl_cat",
+                    set_={
+                        "link_clicks": AdTemplatePerformance.link_clicks + max(0, clicks_delta),
+                        "actual_joins": AdTemplatePerformance.actual_joins + max(0, joins_delta),
+                        "updated_at": now_dt,
+                    },
+                )
+            )
+            await session.execute(stmt_upsert)
+            row = (
+                await session.execute(
+                    select(AdTemplatePerformance).where(
+                        AdTemplatePerformance.telegram_account_id == tenant_id,
+                        AdTemplatePerformance.template_id == template_id,
+                        AdTemplatePerformance.channel_category == cat,
+                    )
+                )
+            ).scalar_one_or_none()
+            if row:
+                uses = max(1, row.usage_count or 1)
+                eff_conv = (row.actual_joins if row.actual_joins > 0 else row.link_clicks * 0.35) / uses
+                row.conversion_rate = round(float(eff_conv), 4)
+            await session.commit()
+            return
 
         stmt = select(AdTemplatePerformance).where(
             AdTemplatePerformance.telegram_account_id == tenant_id,
             AdTemplatePerformance.template_id == template_id,
-            AdTemplatePerformance.channel_category == (channel_category or "general"),
+            AdTemplatePerformance.channel_category == cat,
         )
         row = (await session.execute(stmt)).scalar_one_or_none()
         if row:
             row.link_clicks = max(0, (row.link_clicks or 0) + clicks_delta)
             row.actual_joins = max(0, (row.actual_joins or 0) + joins_delta)
             uses = max(1, row.usage_count or 1)
-            # Joins carry primary weight; clicks provide secondary signal when joins aren't tracked
             effective_conv = (row.actual_joins if row.actual_joins > 0 else row.link_clicks * 0.35) / uses
             row.conversion_rate = round(float(effective_conv), 4)
             row.updated_at = datetime.now(timezone.utc)
@@ -668,7 +734,7 @@ async def record_template_conversion_event(
                     telegram_account_id=tenant_id,
                     template_id=template_id,
                     marketing_angle=marketing_angle,
-                    channel_category=channel_category or "general",
+                    channel_category=cat,
                     usage_count=1,
                     link_clicks=max(0, clicks_delta),
                     actual_joins=max(0, joins_delta),
@@ -679,6 +745,153 @@ async def record_template_conversion_event(
         await session.commit()
     except Exception as e:
         logger.debug(f"Failed to record conversion metrics for template {template_id}: {e}")
+
+
+async def _find_recent_destination_ad(
+    session: Any,
+    tenant_id: int,
+    destination_chat_id: int,
+    window_seconds: int = AD_ATTRIBUTION_WINDOW_SECONDS,
+) -> Optional[Dict[str, str]]:
+    """
+    Find the most recent published ad promoting `destination_chat_id` for this `tenant_id`
+    within `window_seconds`. Strict tenant isolation enforced.
+    """
+    cutoff_dt = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+    cutoff_ts = time.time() - window_seconds
+
+    if session is not None:
+        try:
+            from sqlalchemy import select
+            from sqlalchemy.ext.asyncio import AsyncSession
+            if isinstance(session, AsyncSession):
+                from db_manager import AdPublicationHistory
+                stmt = (
+                    select(AdPublicationHistory)
+                    .where(
+                        AdPublicationHistory.telegram_account_id == tenant_id,
+                        AdPublicationHistory.destination_channel_id == destination_chat_id,
+                        AdPublicationHistory.published_at >= cutoff_dt,
+                    )
+                    .order_by(AdPublicationHistory.published_at.desc())
+                    .limit(1)
+                )
+                row = (await session.execute(stmt)).scalar_one_or_none()
+                if row:
+                    return {
+                        "template_id": row.template_id,
+                        "marketing_angle": row.marketing_angle,
+                        "channel_category": row.channel_category or "general",
+                    }
+        except Exception:
+            pass
+
+    # Local fallback scoped strictly to `tenant_id`
+    latest_entry: Optional[Dict[str, Any]] = None
+    latest_ts = 0.0
+    for (t_id, _pub_cid), entries in _LOCAL_AD_HISTORY.items():
+        if t_id != tenant_id:
+            continue
+        for entry in entries:
+            if entry.get("destination_channel_id") != destination_chat_id:
+                continue
+            pub_ts = float(entry.get("published_at") or 0.0)
+            if pub_ts >= cutoff_ts and pub_ts > latest_ts:
+                latest_ts = pub_ts
+                latest_entry = entry
+    if latest_entry:
+        return {
+            "template_id": str(latest_entry["template_id"]),
+            "marketing_angle": str(latest_entry.get("marketing_angle") or "general"),
+            "channel_category": str(latest_entry.get("channel_category") or "general"),
+        }
+    return None
+
+
+async def attribute_destination_join_conversion(
+    session: Any,
+    tenant_id: int,
+    destination_chat_id: int,
+    joins_delta: int = 1,
+    user_id: Optional[int] = None,
+    source: str = "chat_member_updated",
+) -> bool:
+    """
+    Attribute verified join events (from real-time `ChatMemberUpdated` or periodic
+    Telegram invite-link delta refresh) to the most recent ad promoting `destination_chat_id`.
+    Prevents duplicate counting across real-time + periodic sources and preserves tenant isolation.
+    """
+    if joins_delta <= 0 or not destination_chat_id:
+        return False
+
+    now_ts = time.time()
+    dedup_key = (tenant_id, destination_chat_id)
+
+    if source == "chat_member_updated" and user_id is not None:
+        # Check local & Redis dedup strictly per (tenant_id, destination_chat_id)
+        seen_users = _LOCAL_JOIN_DEDUP.setdefault(dedup_key, {})
+        # Prune expired entries > 24h
+        if len(seen_users) > 500:
+            expired_uids = [uid for uid, ts in seen_users.items() if (now_ts - ts) > 86400]
+            for uid in expired_uids:
+                seen_users.pop(uid, None)
+        if user_id in seen_users and (now_ts - seen_users[user_id]) < 86400:
+            return False
+
+        try:
+            from cache_manager import _run_ad_cache_op, _SENTINEL_ERR, redis_client
+            r_key = f"tenant:{tenant_id}:ad_join_dedup:{destination_chat_id}:{user_id}"
+            res = await _run_ad_cache_op(redis_client.set(r_key, "1", ex=86400, nx=True))
+            if res is not _SENTINEL_ERR and not res:
+                seen_users[user_id] = now_ts
+                return False
+        except Exception:
+            pass
+
+        seen_users[user_id] = now_ts
+
+    attributed = await _find_recent_destination_ad(
+        session=session,
+        tenant_id=tenant_id,
+        destination_chat_id=destination_chat_id,
+    )
+    if not attributed:
+        return False
+
+    net_delta = joins_delta
+    if source == "invite_link_delta":
+        # Subtract joins already attributed in real time since last refresh
+        rt_count = _LOCAL_REALTIME_JOIN_COUNTER.pop(dedup_key, 0)
+        try:
+            from cache_manager import _run_ad_cache_op, _SENTINEL_ERR, redis_client
+            rt_key = f"tenant:{tenant_id}:ad_rt_joins:{destination_chat_id}"
+            raw_rt = await _run_ad_cache_op(redis_client.getdel(rt_key))
+            if raw_rt is not _SENTINEL_ERR and raw_rt is not None:
+                rt_count = max(rt_count, int(raw_rt))
+        except Exception:
+            pass
+        net_delta = max(0, joins_delta - rt_count)
+        if net_delta <= 0:
+            return False
+    elif source == "chat_member_updated":
+        _LOCAL_REALTIME_JOIN_COUNTER[dedup_key] = _LOCAL_REALTIME_JOIN_COUNTER.get(dedup_key, 0) + net_delta
+        try:
+            from cache_manager import _run_ad_cache_op, redis_client
+            rt_key = f"tenant:{tenant_id}:ad_rt_joins:{destination_chat_id}"
+            await _run_ad_cache_op(redis_client.incrby(rt_key, net_delta))
+            await _run_ad_cache_op(redis_client.expire(rt_key, 86400))
+        except Exception:
+            pass
+
+    await record_template_conversion_event(
+        session=session,
+        tenant_id=tenant_id,
+        template_id=attributed["template_id"],
+        marketing_angle=attributed["marketing_angle"],
+        channel_category=attributed["channel_category"],
+        joins_delta=net_delta,
+    )
+    return True
 
 
 async def load_performance_weights(
@@ -726,7 +939,7 @@ def score_template_candidate(
     channel_ctx: PublishingChannelContext,
     recent_history: Sequence[Dict[str, Any]],
     perf_stats: Optional[Dict[str, Dict[str, float]]] = None,
-    cooldown_count: int = 12,
+    cooldown_count: int = 15,
     cooldown_seconds: int = 21600,
 ) -> Tuple[float, bool]:
     """
@@ -751,27 +964,54 @@ def score_template_candidate(
     spec_opening = extract_opening_phrase(spec.text, num_words=3)
     same_opening = bool(spec_opening and spec_opening in recent_openings)
 
-    # Context matching score
-    score = 1.0
     ctx_set = set(spec.context)
     primary_cat = channel_ctx.channel_category or "general"
 
-    # Strong positive affinity for matching publishing channel topic/category
-    if primary_cat in ctx_set:
-        score += 3.5
-    elif any(sub in ctx_set for sub in channel_ctx.subtopics):
-        score += 2.2
-    elif "general" in ctx_set:
-        score += 1.0
+    # Strict domain boundary: General (non-trading) channels NEVER receive trading-specific ads
+    if primary_cat == "general" and not channel_ctx.is_trading_community:
+        if "general" not in ctx_set:
+            return 0.0, False
 
-    # Niche mismatch filtering: do not send Gold-only copy to a Crypto-only channel, etc.
+    # Niche mismatch filtering: do not send Gold-only copy to a Crypto-only channel,
+    # or pure chart-discipline copy to a pure News channel, etc.
     niche_specific = {"gold", "forex", "crypto", "news"}
     spec_niches = ctx_set & niche_specific
     if spec_niches and "general" not in ctx_set and "general_trading" not in ctx_set:
         chan_niches = set(channel_ctx.subtopics) | {primary_cat}
         if primary_cat != "general" and not (spec_niches & chan_niches):
-            # Mismatched niche -> exclude
             return 0.0, False
+    if primary_cat == "news" and "technical_analysis" in ctx_set and "news" not in ctx_set and not channel_ctx.is_technical_analysis:
+        return 0.0, False
+
+    # Context matching score (strong preference for exact channel-category templates)
+    score = 1.0
+    off_niche_multiplier = 1.0
+    if primary_cat in ("gold", "forex"):
+        is_pure_gf = bool(ctx_set & {"gold", "forex"}) and "news" not in ctx_set
+        if is_pure_gf:
+            score += 45.0
+        elif ctx_set & {"gold", "forex"}:
+            score += 18.0
+        elif ctx_set & {"technical_analysis", "general_trading"}:
+            score += 4.0
+        else:
+            off_niche_multiplier = 0.005
+    elif primary_cat == "news":
+        is_pure_news = "news" in ctx_set and spec.category == "economic_news_events"
+        if is_pure_news:
+            score += 45.0
+        elif "news" in ctx_set:
+            score += 20.0
+        elif ctx_set & {"forex", "gold"}:
+            score += 3.0
+        else:
+            off_niche_multiplier = 0.005
+    elif primary_cat in ctx_set:
+        score += 12.0
+    elif any(sub in ctx_set for sub in channel_ctx.subtopics):
+        score += 5.0
+    elif "general" in ctx_set:
+        score += 3.0
 
     # Audience level affinity
     if channel_ctx.audience_level == "beginners" and "beginners" in ctx_set:
@@ -798,6 +1038,9 @@ def score_template_candidate(
     if spec.length in ("ultra_short", "short"):
         score += 0.4
 
+    # Apply off-niche penalty AFTER additive tone/length bonuses
+    score *= off_niche_multiplier
+
     # Performance weighting: ONLY boost when reliable conversion data exists;
     # NEVER penalize templates simply for lacking conversion metrics!
     if perf_stats and spec.id in perf_stats:
@@ -813,7 +1056,7 @@ def score_template_candidate(
     eligible_strict = not in_cooldown and not same_opening
     if not eligible_strict:
         score *= 0.1
-    return max(0.01, score), eligible_strict
+    return max(0.001, score), eligible_strict
 
 
 class IntelligentAdSelector:
@@ -976,10 +1219,20 @@ class IntelligentAdSelector:
                 )
                 return rendered, spec
 
-        # 4. Guaranteed safe compliant fallback (if all attempts conflicted with similarity/length)
-        safe_fallback = next(
-            (s for s in self.library if s.urgency_type == "none" and not s.required_variables and s.id not in {h.get("template_id") for h in recent_history[:3]}),
-            self.library[0],
+        # 4. Guaranteed safe domain-compliant fallback (if all attempts conflicted with similarity/length)
+        safe_fallback = (
+            ordered_attempts[0]
+            if ordered_attempts
+            else next(
+                (
+                    s for s in self.library
+                    if s.urgency_type == "none"
+                    and not s.required_variables
+                    and ("general" in s.context if channel_ctx.channel_category == "general" else True)
+                    and s.id not in {h.get("template_id") for h in recent_history[:3]}
+                ),
+                next((s for s in self.library if s.urgency_type == "none" and "general" in s.context), self.library[0]),
+            )
         )
         rendered = render_ad_template(
             template=safe_fallback.text,

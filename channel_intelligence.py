@@ -14,6 +14,7 @@ is inaccessible.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -204,8 +205,8 @@ def analyze_channel_signals(
         category_ar = "مجتمع التداول"
     else:
         primary_category = "general"
-        topic_ar = "السوق"
-        category_ar = "المتابعة اليومية"
+        topic_ar = "المحتوى العام"
+        category_ar = "المتابعة العامة"
 
     subtopics = [cat for cat, sc, _, _ in scores if sc >= 2]
     if is_trading_community and "general_trading" not in subtopics:
@@ -306,14 +307,15 @@ async def get_publishing_channel_context(
     # 2. Check existing tenant channel cache for title/description if missing
     if publishing_chat_id is not None and not title:
         try:
-            from cache_manager import get_channels_cache
-            channels = await get_channels_cache(tenant_id)
-            for ch in channels or []:
-                if ch.get("id") == publishing_chat_id:
-                    title = (ch.get("title") or "").strip()
-                    if not description:
-                        description = (ch.get("description") or ch.get("about") or "").strip()
-                    break
+            from cache_manager import get_channels_cache, is_redis_circuit_open
+            if not is_redis_circuit_open():
+                channels = await asyncio.wait_for(get_channels_cache(tenant_id), timeout=0.35)
+                for ch in channels or []:
+                    if ch.get("id") == publishing_chat_id:
+                        title = (ch.get("title") or "").strip()
+                        if not description:
+                            description = (ch.get("description") or ch.get("about") or "").strip()
+                        break
         except Exception:
             pass
 

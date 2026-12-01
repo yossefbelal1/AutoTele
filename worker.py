@@ -4017,10 +4017,37 @@ def register_tenant_command_handlers(tenant_id: int, client: Client):
         try:
             me = cls.me or await cls.get_me()
             target_user = event.new_chat_member.user if event.new_chat_member else (event.old_chat_member.user if event.old_chat_member else None)
-            if not target_user or target_user.id != me.id:
+            chat_id = event.chat.id
+            if not target_user:
                 return
 
-            chat_id = event.chat.id
+            if target_user.id != me.id:
+                # Real-time verified join attribution for recently promoted destination channels
+                try:
+                    from pyrogram.enums import ChatMemberStatus
+                    new_m = event.new_chat_member
+                    old_m = event.old_chat_member
+                    new_status = getattr(new_m, "status", None)
+                    old_status = getattr(old_m, "status", None)
+                    is_join = (
+                        new_status in (ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.RESTRICTED)
+                        and (old_m is None or old_status in (ChatMemberStatus.LEFT, ChatMemberStatus.BANNED, None))
+                        and not getattr(target_user, "is_bot", False)
+                    )
+                    if is_join:
+                        from ad_selection_engine import attribute_destination_join_conversion
+                        async with AsyncSessionLocal() as conv_session:
+                            await attribute_destination_join_conversion(
+                                session=conv_session,
+                                tenant_id=tenant_id,
+                                destination_chat_id=chat_id,
+                                joins_delta=1,
+                                user_id=target_user.id,
+                                source="chat_member_updated",
+                            )
+                except Exception as conv_err:
+                    logger.debug(f"Join conversion attribution skipped for tenant {tenant_id}, chat {chat_id}: {conv_err}")
+                return
             
             # LIVE VERIFICATION: Double-check if the user is truly demoted/kicked
             is_demoted, action_label = await verify_is_truly_demoted(cls, chat_id)
@@ -10463,6 +10490,7 @@ async def refresh_tenant_campaign_channels(tenant_id: int, scope: str = "campaig
                     }
                     cached_map[chat_id] = ch_entry
                 else:
+                    prev_total_joins = ch_entry.get("total_joins")
                     if full_participants:
                         ch_entry["members_count"] = full_participants
                     if primary_link and not ch_entry.get("invite_link"):
@@ -10472,6 +10500,21 @@ async def refresh_tenant_campaign_channels(tenant_id: int, scope: str = "campaig
                     ch_entry["custom_links_joins"] = custom_joins
                     ch_entry["total_joins"] = total_joins
                     ch_entry["today_link_joins"] = today_link_joins
+
+                    # Attribute verified Telegram invite-link join deltas (deduped against real-time joins)
+                    if prev_total_joins is not None and total_joins > int(prev_total_joins):
+                        try:
+                            from ad_selection_engine import attribute_destination_join_conversion
+                            async with AsyncSessionLocal() as conv_session:
+                                await attribute_destination_join_conversion(
+                                    session=conv_session,
+                                    tenant_id=tenant_id,
+                                    destination_chat_id=chat_id,
+                                    joins_delta=total_joins - int(prev_total_joins),
+                                    source="invite_link_delta",
+                                )
+                        except Exception as conv_err:
+                            logger.debug(f"Invite-link delta attribution skipped for tenant {tenant_id}, chat {chat_id}: {conv_err}")
                 
                 # Polite delay between channel requests to avoid Telegram flood limits
                 await asyncio.sleep(0.5)

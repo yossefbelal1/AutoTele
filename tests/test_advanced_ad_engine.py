@@ -38,13 +38,19 @@ from ad_template_library import (
 from ad_selection_engine import (
     IntelligentAdSelector,
     _LOCAL_AD_HISTORY,
+    _LOCAL_JOIN_DEDUP,
+    _LOCAL_REALTIME_JOIN_COUNTER,
+    attribute_destination_join_conversion,
     compute_text_similarity,
     enforce_ad_length_constraints,
     has_fabricated_claims,
+    record_ad_publication,
+    record_template_conversion_event,
     render_ad_template,
     score_template_candidate,
     validate_template_credibility,
 )
+from cache_manager import is_redis_circuit_open, reset_redis_circuit
 from channel_intelligence import (
     _LOCAL_CTX_CACHE,
     PublishingChannelContext,
@@ -68,6 +74,15 @@ class TestTemplateLibraryCompliance:
 
         # Ensure genuine uniqueness (no duplicate normalized texts)
         seen_normalized = set()
+        trading_kws = (
+            "السوق", "الأسواق", "التداول", "المتداول", "الشارت",
+            "الفوركس", "الذهب", "العملات", "السيولة", "المخاطر", "رأس المال", "xauusd",
+        )
+        unsupported_kws = (
+            "يومياً", "كل يوم", "أول بأول", "باستمرار", "متحدثة",
+            "نزلنا", "لسه نازل", "محتوى جديد", "أقسام جديدة",
+            "موثوق", "مضمون", "رشحلي", "أغلب متابعين", "بصراحة",
+        )
         for spec in AD_TEMPLATE_LIBRARY:
             norm = " ".join(normalize_arabic_for_similarity(spec.text))
             assert norm not in seen_normalized, f"Duplicate normalized template: {spec.id}"
@@ -84,6 +99,10 @@ class TestTemplateLibraryCompliance:
             assert spec.enabled is True
             assert "{link}" in spec.text
             assert not has_fabricated_claims(spec.text), f"Fabricated claim in {spec.id}"
+            if spec.urgency_type == "none":
+                assert not any(k in spec.text for k in unsupported_kws), f"Unsupported claim in {spec.id}: {spec.text}"
+                if "general" in spec.context:
+                    assert not any(k in spec.text.lower() for k in trading_kws), f"Trading term in general template {spec.id}: {spec.text}"
 
     def test_all_171_templates_comply_with_word_and_line_limits_even_with_long_names(self):
         very_long_dest = "قناة التحليل الفني الاحترافي للذهب والعملات الرقمية والأخبار العالمية VIP 2026"
@@ -488,3 +507,201 @@ class TestPublishingPathsAndDBCompatibility:
         assert src.count("publishing_chat_id=") >= 5
         # Verify direct custom text paths enforce length limits
         assert src.count("enforce_limits=True") >= 3
+        # Verify real join event handlers invoke conversion attribution
+        assert src.count("attribute_destination_join_conversion(") >= 2
+
+    def test_duplicate_channel_prefix_is_cleaned_automatically(self):
+        rendered = render_ad_template(
+            template="قناة {destination_name} مناسبة ليك\n{link}",
+            title="قناة النخبة للشارت",
+            link="https://t.me/+n",
+            is_user_template=False,
+        )
+        assert "قناة قناة" not in rendered
+        assert "قناة النخبة للشارت" in rendered
+
+    @pytest.mark.asyncio
+    async def test_redis_unavailable_fast_fallback_and_dedup(self):
+        import time
+        import redis.asyncio as aioredis
+        import cache_manager
+
+        _LOCAL_AD_HISTORY.clear()
+        _LOCAL_CTX_CACHE.clear()
+        reset_redis_circuit()
+
+        orig_client = cache_manager.redis_client
+        # Point Redis to an unreachable local port
+        cache_manager.redis_client = aioredis.from_url(
+            "redis://127.0.0.1:1/0",
+            decode_responses=True,
+            socket_connect_timeout=0.2,
+            socket_timeout=0.2,
+            retry_on_timeout=False,
+        )
+        try:
+            selector = IntelligentAdSelector()
+            t0 = time.perf_counter()
+            for i in range(5):
+                rendered, _ = await selector.select_and_format_builtin(
+                    session=AsyncMock(),
+                    tenant_id=401,
+                    destination_name="نافذة المعرفة",
+                    target_link="https://t.me/+g",
+                    publishing_chat_id=-100901,
+                    publishing_channel_title="نادي الثقافة",
+                    publishing_channel_description="مقالات عامة للقراء",
+                )
+                body, _ = extract_body_and_links(rendered)
+                assert 8 <= count_ad_words(body) <= 15
+            elapsed = time.perf_counter() - t0
+            assert elapsed < 2.5, f"Redis failure fallback too slow: {elapsed:.2f}s"
+            assert is_redis_circuit_open() is True
+            assert len(_LOCAL_AD_HISTORY[(401, -100901)]) == 5
+
+            # Idempotent event_id deduplication in local fallback
+            await record_ad_publication(
+                session=None, tenant_id=401, publishing_channel_id=-100901,
+                destination_channel_id=-100999, template_id="cas_06",
+                marketing_angle="approachable_channel", category="friendly_casual_recs",
+                channel_category="general", rendered_text="قناة مرتبة\nhttps://t.me/+g",
+                event_id="evt-dedup-1",
+            )
+            await record_ad_publication(
+                session=None, tenant_id=401, publishing_channel_id=-100901,
+                destination_channel_id=-100999, template_id="cas_06",
+                marketing_angle="approachable_channel", category="friendly_casual_recs",
+                channel_category="general", rendered_text="قناة مرتبة\nhttps://t.me/+g",
+                event_id="evt-dedup-1",
+            )
+            assert len([e for e in _LOCAL_AD_HISTORY[(401, -100901)] if e.get("event_id") == "evt-dedup-1"]) == 1
+        finally:
+            await cache_manager.redis_client.aclose()
+            cache_manager.redis_client = orig_client
+            reset_redis_circuit()
+
+    @pytest.mark.asyncio
+    async def test_join_conversion_attribution_dedup_and_tenant_isolation(self):
+        _LOCAL_AD_HISTORY.clear()
+        _LOCAL_JOIN_DEDUP.clear()
+        _LOCAL_REALTIME_JOIN_COUNTER.clear()
+
+        # Record ad publication for tenant 501 promoting destination -100801
+        await record_ad_publication(
+            session=None,
+            tenant_id=501,
+            publishing_channel_id=-100701,
+            destination_channel_id=-100801,
+            template_id="gf_01",
+            marketing_angle="gold_community_fit",
+            category="gold_forex_updates",
+            channel_category="gold",
+            rendered_text="متابعة الذهب هنا\nhttps://t.me/+gold",
+        )
+
+        with patch("ad_selection_engine.record_template_conversion_event", new=AsyncMock()) as mock_rec, \
+             patch("cache_manager.redis_client.set", new=AsyncMock(return_value=True)), \
+             patch("cache_manager.redis_client.incrby", new=AsyncMock(return_value=1)), \
+             patch("cache_manager.redis_client.expire", new=AsyncMock(return_value=True)), \
+             patch("cache_manager.redis_client.getdel", new=AsyncMock(return_value="1")):
+            reset_redis_circuit()
+            # 1. Real-time join by user 777 -> attributed (+1)
+            ok = await attribute_destination_join_conversion(
+                session=AsyncMock(), tenant_id=501, destination_chat_id=-100801,
+                joins_delta=1, user_id=777, source="chat_member_updated",
+            )
+            assert ok is True
+            assert mock_rec.call_count == 1
+            assert mock_rec.call_args.kwargs["joins_delta"] == 1
+
+            # 2. Duplicate join by same user 777 -> ignored
+            dup = await attribute_destination_join_conversion(
+                session=AsyncMock(), tenant_id=501, destination_chat_id=-100801,
+                joins_delta=1, user_id=777, source="chat_member_updated",
+            )
+            assert dup is False
+            assert mock_rec.call_count == 1
+
+            # 3. Invite link delta=3 -> subtracts 1 already counted realtime -> attributes net +2
+            ok_delta = await attribute_destination_join_conversion(
+                session=AsyncMock(), tenant_id=501, destination_chat_id=-100801,
+                joins_delta=3, source="invite_link_delta",
+            )
+            assert ok_delta is True
+            assert mock_rec.call_count == 2
+            assert mock_rec.call_args.kwargs["joins_delta"] == 2
+
+            # 4. Tenant isolation: tenant 502 has no ad for -100801 -> not attributed
+            other_tenant = await attribute_destination_join_conversion(
+                session=AsyncMock(), tenant_id=502, destination_chat_id=-100801,
+                joins_delta=1, user_id=888, source="chat_member_updated",
+            )
+            assert other_tenant is False
+
+        # Views / zero events never write conversions
+        mock_sess = AsyncMock()
+        await record_template_conversion_event(
+            session=mock_sess, tenant_id=501, template_id="gf_01", clicks_delta=0, joins_delta=0
+        )
+        assert not mock_sess.commit.called
+
+    @pytest.mark.asyncio
+    async def test_three_contexts_strict_domain_relevance_across_20_ads_each(self):
+        _LOCAL_AD_HISTORY.clear()
+        _LOCAL_CTX_CACHE.clear()
+        selector = IntelligentAdSelector()
+        trading_terms = (
+            "السوق", "الأسواق", "التداول", "المتداول", "الشارت",
+            "الفوركس", "الذهب", "العملات", "السيولة", "xauusd",
+        )
+
+        with patch("cache_manager.get_channel_context_cache", new=AsyncMock(return_value=None)), \
+             patch("cache_manager.save_channel_context_cache", new=AsyncMock(return_value=True)), \
+             patch("cache_manager.get_channel_ad_history_cache", new=AsyncMock(return_value=[])), \
+             patch("cache_manager.append_channel_ad_history_cache", new=AsyncMock(return_value=True)):
+
+            # General audience channel: 20/20 ads MUST contain ZERO trading-specific terms
+            for _ in range(20):
+                rendered, spec = await selector.select_and_format_builtin(
+                    session=AsyncMock(),
+                    tenant_id=601,
+                    destination_name="نافذة المعرفة",
+                    target_link="https://t.me/+gen",
+                    publishing_chat_id=-100601,
+                    publishing_channel_title="نادي الثقافة والقراءة",
+                    publishing_channel_description="مقالات عامة ومعلومات مفيدة",
+                )
+                body, _ = extract_body_and_links(rendered)
+                assert 8 <= count_ad_words(body) <= 15
+                assert "general" in spec.context
+                assert not any(term in body.lower() for term in trading_terms), f"Trading leak in general ad: {body}"
+
+            # Gold/Forex channel: 20/20 ads must stay in gold/forex/trading context
+            for _ in range(20):
+                rendered_gf, spec_gf = await selector.select_and_format_builtin(
+                    session=AsyncMock(),
+                    tenant_id=602,
+                    destination_name="النخبة للشارت",
+                    target_link="https://t.me/+gf",
+                    publishing_chat_id=-100602,
+                    publishing_channel_title="الذهب والفوركس XAUUSD",
+                    publishing_channel_description="تحليلات الذهب والعملات",
+                )
+                body_gf, _ = extract_body_and_links(rendered_gf)
+                assert 8 <= count_ad_words(body_gf) <= 15
+                assert set(spec_gf.context) & {"gold", "forex", "technical_analysis", "general_trading"}
+
+            # Economic News channel: 20/20 ads must be news-compatible
+            for _ in range(20):
+                rendered_news, spec_news = await selector.select_and_format_builtin(
+                    session=AsyncMock(),
+                    tenant_id=603,
+                    destination_name="مرصد الاقتصاد",
+                    target_link="https://t.me/+news",
+                    publishing_chat_id=-100603,
+                    publishing_channel_title="أخبار الاقتصاد والفيدرالي",
+                    publishing_channel_description="متابعة التضخم وأسعار الفائدة والبيانات الاقتصادية",
+                )
+                body_n, _ = extract_body_and_links(rendered_news)
+                assert 8 <= count_ad_words(body_n) <= 15
+                assert "news" in spec_news.context or (set(spec_news.context) & {"forex", "gold"})

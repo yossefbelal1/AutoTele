@@ -1,3 +1,4 @@
+import asyncio
 import os
 import json
 import logging
@@ -18,13 +19,16 @@ INVITE_LINKS_CACHE_TTL = int(os.getenv("INVITE_LINKS_CACHE_TTL", 86400))  # 24 �
 
 # إنشاء الـ Redis Client Pool
 # استخدام decode_responses=True بيوفر خطوة تحويل الـ bytes لنصوص يدوياً ويجعل الكود أنظف
+REDIS_CONNECT_TIMEOUT = float(os.getenv("REDIS_CONNECT_TIMEOUT", "1.0"))
+REDIS_SOCKET_TIMEOUT = float(os.getenv("REDIS_SOCKET_TIMEOUT", "1.5"))
+
 redis_client: aioredis.Redis = aioredis.from_url(
     REDIS_URL,
     decode_responses=True,
     max_connections=500,  # الحد الأقصى للعمليات العادية (GET, SET, rate-limits, healthchecks)
-    socket_timeout=5.0,
-    socket_connect_timeout=5.0,
-    retry_on_timeout=True
+    socket_timeout=REDIS_SOCKET_TIMEOUT,
+    socket_connect_timeout=REDIS_CONNECT_TIMEOUT,
+    retry_on_timeout=False
 )
 
 # مسبح اتصالات مخصص وحصري لـ Pub/Sub والبث المباشر (SSE / Live streams)
@@ -274,6 +278,49 @@ async def clear_channel_custom_templates_cache(telegram_account_id: int, channel
 
 CHANNEL_CONTEXT_CACHE_TTL = int(os.getenv("CHANNEL_CONTEXT_CACHE_TTL", 21600))  # 6 ساعات
 AD_HISTORY_CACHE_TTL = int(os.getenv("AD_HISTORY_CACHE_TTL", 604800))  # 7 أيام
+AD_CACHE_REDIS_OP_TIMEOUT = float(os.getenv("AD_CACHE_REDIS_OP_TIMEOUT", "0.35"))
+REDIS_CIRCUIT_COOLDOWN_SECONDS = float(os.getenv("REDIS_CIRCUIT_COOLDOWN_SECONDS", "15.0"))
+
+_redis_circuit_open_until: float = 0.0
+_SENTINEL_ERR = object()
+
+
+def is_redis_circuit_open() -> bool:
+    """Return True if Redis recently failed and fast-fallback circuit is active."""
+    return time.monotonic() < _redis_circuit_open_until
+
+
+def trip_redis_circuit(cooldown_seconds: float = REDIS_CIRCUIT_COOLDOWN_SECONDS) -> None:
+    """Open the fast-fallback circuit for `cooldown_seconds` after a Redis outage/timeout."""
+    global _redis_circuit_open_until
+    _redis_circuit_open_until = time.monotonic() + max(1.0, cooldown_seconds)
+
+
+def reset_redis_circuit() -> None:
+    """Close the circuit breaker (useful after recovery or in tests)."""
+    global _redis_circuit_open_until
+    _redis_circuit_open_until = 0.0
+
+
+async def _run_ad_cache_op(coro, timeout: float = AD_CACHE_REDIS_OP_TIMEOUT):
+    """
+    Execute an ad-engine Redis operation under a strict short timeout and circuit breaker.
+    Prevents multi-second stalls when Redis is unreachable.
+    """
+    if is_redis_circuit_open():
+        try:
+            coro.close()
+        except Exception:
+            pass
+        return _SENTINEL_ERR
+    try:
+        res = await asyncio.wait_for(coro, timeout=timeout)
+        reset_redis_circuit()
+        return res
+    except Exception as e:
+        trip_redis_circuit()
+        logger.debug(f"Redis ad-cache fast-fallback triggered ({type(e).__name__}): {e}")
+        return _SENTINEL_ERR
 
 
 async def save_channel_context_cache(
@@ -284,24 +331,21 @@ async def save_channel_context_cache(
 ) -> bool:
     """Cache extracted publishing-channel intelligence context per tenant and chat."""
     key = f"tenant:{telegram_account_id}:channel_ctx:{chat_id}"
-    try:
-        await redis_client.set(key, json.dumps(context_data, ensure_ascii=False), ex=ttl)
-        return True
-    except Exception as e:
-        logger.debug(f"Failed to save channel context cache for tenant {telegram_account_id}, chat {chat_id}: {e}")
-        return False
+    res = await _run_ad_cache_op(
+        redis_client.set(key, json.dumps(context_data, ensure_ascii=False), ex=ttl)
+    )
+    return res is not _SENTINEL_ERR
 
 
 async def get_channel_context_cache(telegram_account_id: int, chat_id: int) -> Optional[dict]:
     """Retrieve cached publishing-channel intelligence context if not expired."""
     key = f"tenant:{telegram_account_id}:channel_ctx:{chat_id}"
-    try:
-        data = await redis_client.get(key)
-        if data:
-            return json.loads(data)
+    data = await _run_ad_cache_op(redis_client.get(key))
+    if data is _SENTINEL_ERR or not data:
         return None
-    except Exception as e:
-        logger.debug(f"Failed to read channel context cache for tenant {telegram_account_id}, chat {chat_id}: {e}")
+    try:
+        return json.loads(data)
+    except Exception:
         return None
 
 
@@ -312,9 +356,16 @@ async def append_channel_ad_history_cache(
     max_items: int = 30,
     ttl: int = AD_HISTORY_CACHE_TTL,
 ) -> bool:
-    """Push a recent ad record into a bounded per-tenant per-channel Redis list."""
+    """Push a recent ad record into a bounded per-tenant per-channel Redis list (idempotent by event_id)."""
     key = f"tenant:{telegram_account_id}:ad_hist:{publishing_channel_id}"
-    try:
+    event_id = entry.get("event_id")
+
+    async def _push():
+        if event_id:
+            dedup_key = f"tenant:{telegram_account_id}:ad_hist_seen:{publishing_channel_id}:{event_id}"
+            was_new = await redis_client.set(dedup_key, "1", ex=min(ttl, 3600), nx=True)
+            if not was_new:
+                return True
         payload = json.dumps(entry, ensure_ascii=False)
         async with redis_client.pipeline(transaction=False) as pipe:
             pipe.lpush(key, payload)
@@ -322,9 +373,9 @@ async def append_channel_ad_history_cache(
             pipe.expire(key, ttl)
             await pipe.execute()
         return True
-    except Exception as e:
-        logger.debug(f"Failed to append ad history cache for tenant {telegram_account_id}, chat {publishing_channel_id}: {e}")
-        return False
+
+    res = await _run_ad_cache_op(_push())
+    return res is not _SENTINEL_ERR
 
 
 async def get_channel_ad_history_cache(
@@ -334,18 +385,17 @@ async def get_channel_ad_history_cache(
 ) -> List[dict]:
     """Retrieve recent ad publication history for a publishing channel."""
     key = f"tenant:{telegram_account_id}:ad_hist:{publishing_channel_id}"
-    try:
-        raw_items = await redis_client.lrange(key, 0, max(0, limit - 1))
-        parsed: List[dict] = []
-        for item in raw_items or []:
-            try:
-                parsed.append(json.loads(item))
-            except Exception:
-                continue
-        return parsed
-    except Exception as e:
-        logger.debug(f"Failed to read ad history cache for tenant {telegram_account_id}, chat {publishing_channel_id}: {e}")
+    raw_items = await _run_ad_cache_op(redis_client.lrange(key, 0, max(0, limit - 1)))
+    if raw_items is _SENTINEL_ERR or not raw_items:
         return []
+    parsed: List[dict] = []
+    for item in raw_items:
+        try:
+            parsed.append(json.loads(item))
+        except Exception:
+            continue
+    return parsed
+
 
 
 
