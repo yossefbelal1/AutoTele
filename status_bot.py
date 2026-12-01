@@ -792,13 +792,37 @@ async def execute_bot_exchange_reject(user_id: int, request_id: int) -> tuple[bo
         logger.error(f"Error in execute_bot_exchange_reject: {ex_err}")
         return False, f"❌ حدث خطأ أثناء رفض الطلب: {str(ex_err)}"
 
+_DISABLED_STATUS_BOT_FLAGS = {"0", "false", "no", "off"}
+_DISABLED_STATUS_BOT_PLACEHOLDERS = {
+    "disabled",
+    "placeholder",
+    "staging_disabled_placeholder",
+    "none",
+}
+
+
+def _get_status_bot_disable_reason(enabled_raw: Optional[str], token_raw: Optional[str]) -> Optional[str]:
+    """Return a reason string if the status bot is disabled or uses a placeholder token."""
+    if enabled_raw is not None and enabled_raw.strip().lower() in _DISABLED_STATUS_BOT_FLAGS:
+        return "STATUS_BOT_ENABLED is disabled"
+    token_norm = (token_raw or "").strip().lower()
+    if not token_norm:
+        return "STATUS_BOT_TOKEN is empty or not set"
+    if token_norm in _DISABLED_STATUS_BOT_PLACEHOLDERS or token_norm.startswith("staging_disabled"):
+        return f"STATUS_BOT_TOKEN is set to disabled placeholder ({token_raw.strip()})"
+    return None
+
+
 async def start_status_bot():
     global status_bot_client, status_bot_username
-    
+
+    enabled_raw = os.getenv("STATUS_BOT_ENABLED")
     bot_token = os.getenv("STATUS_BOT_TOKEN")
-    if not bot_token:
-        logger.warning("STATUS_BOT_TOKEN environment variable not set. Status bot will not start.")
+    disable_reason = _get_status_bot_disable_reason(enabled_raw, bot_token)
+    if disable_reason:
+        logger.info(f"Status bot will not start: {disable_reason}.")
         return
+    bot_token = bot_token.strip()
         
     status_bot_username = os.getenv("STATUS_BOT_USERNAME", "AutoTele_UpdatesBot")
     

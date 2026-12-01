@@ -76,20 +76,50 @@ class AdminBroadcastUnitTests(unittest.TestCase):
         self.loop.run_until_complete(run())
 
     def test_get_broadcast_media_endpoint(self):
-        """Verify get_broadcast_media retrieves bytes from Redis and sets proper content-type."""
-        from main_api import get_broadcast_media
+        """Verify get_broadcast_media enforces auth and retrieves bytes from Redis with proper content-type."""
+        from main_api import get_broadcast_media, JWT_SECRET, JWT_ALGORITHM
+        import jwt
 
         async def run():
-            with patch("main_api.redis_client") as mock_redis:
-                # 1. Non-existent media -> 404
-                mock_redis.get = AsyncMock(return_value=None)
-                with self.assertRaises(HTTPException) as ctx:
-                    await get_broadcast_media("missing_id")
-                self.assertEqual(ctx.exception.status_code, 404)
+            active_admin = MagicMock()
+            active_admin.id = 1
+            active_admin.is_active = True
+            active_admin.is_admin = True
 
-                # 2. Existing photo
+            mock_session = AsyncMock()
+            mock_session.__aenter__.return_value = mock_session
+            mock_session.get = AsyncMock(return_value=active_admin)
+
+            with patch("main_api.redis_client") as mock_redis, \
+                 patch("main_api.AsyncSessionLocal", return_value=mock_session):
+                mock_redis.delete = AsyncMock(return_value=1)
+
+                # 0. Missing auth -> 401
+                unauth_req = MagicMock()
+                unauth_req.headers = {}
+                with self.assertRaises(HTTPException) as unauth_ctx:
+                    await get_broadcast_media("photo1", request=unauth_req)
+                self.assertEqual(unauth_ctx.exception.status_code, 401)
+
+                # 1. Non-existent media with valid single-use ticket -> 404
+                async def mock_get_missing(key):
+                    if key == "media_ticket:t_missing":
+                        return json.dumps({"media_id": "missing_id", "user_id": 1}).encode("utf-8")
+                    return None
+
+                mock_redis.get = AsyncMock(side_effect=mock_get_missing)
+                req_no_auth_hdr = MagicMock()
+                req_no_auth_hdr.headers = {}
+                with self.assertRaises(HTTPException) as ctx:
+                    await get_broadcast_media("missing_id", request=req_no_auth_hdr, ticket="t_missing")
+                self.assertEqual(ctx.exception.status_code, 404)
+                mock_redis.delete.assert_any_call("media_ticket:t_missing")
+
+                # 2. Existing photo via single-use ticket
                 fake_jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF"
                 async def mock_get(key):
+                    if key == "media_ticket:t_photo1":
+                        return json.dumps({"media_id": "photo1", "user_id": 1}).encode("utf-8")
                     if key == "broadcast_media:photo1":
                         return fake_jpeg
                     if key == "broadcast_media_type:photo1":
@@ -97,11 +127,14 @@ class AdminBroadcastUnitTests(unittest.TestCase):
                     return None
 
                 mock_redis.get = AsyncMock(side_effect=mock_get)
-                resp = await get_broadcast_media("photo1")
+                resp = await get_broadcast_media("photo1", request=req_no_auth_hdr, ticket="t_photo1")
                 self.assertEqual(resp.body, fake_jpeg)
                 self.assertEqual(resp.media_type, "image/jpeg")
 
-                # 3. Existing video
+                # 3. Existing video via Bearer Authorization header
+                bearer_token = jwt.encode({"sub": 1}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+                req_bearer = MagicMock()
+                req_bearer.headers = {"Authorization": f"Bearer {bearer_token}"}
                 fake_mp4 = b"\x00\x00\x00 ftypisom"
                 async def mock_get_video(key):
                     if key == "broadcast_media:vid1":
@@ -111,7 +144,7 @@ class AdminBroadcastUnitTests(unittest.TestCase):
                     return None
 
                 mock_redis.get = AsyncMock(side_effect=mock_get_video)
-                resp_vid = await get_broadcast_media("vid1")
+                resp_vid = await get_broadcast_media("vid1", request=req_bearer)
                 self.assertEqual(resp_vid.body, fake_mp4)
                 self.assertEqual(resp_vid.media_type, "video/mp4")
 
@@ -245,13 +278,13 @@ class AdminBroadcastUnitTests(unittest.TestCase):
         self.loop.run_until_complete(run())
 
     def test_admin_broadcast_200mb_media_streaming(self):
-        """Verify 200MB media streaming and oversized rejection."""
+        """Verify 250MB media streaming limit and oversized rejection (413)."""
         from main_api import admin_broadcast, User
         from fastapi import BackgroundTasks
 
         async def run():
             with patch("main_api.redis_client") as mock_redis, \
-                 patch("main_api.AsyncSessionLocal") as mock_session_cls:
+                 patch("main_api.AsyncSessionLocal"):
 
                 mock_redis.set = AsyncMock(return_value=True)
 
@@ -259,27 +292,45 @@ class AdminBroadcastUnitTests(unittest.TestCase):
                 admin.id = 1
                 admin.is_admin = True
 
-                # 1. Reject media exceeding 200MB
-                req_oversized = MagicMock()
-                req_oversized.headers = {"content-type": "application/json"}
-                # Simulating 205MB payload
-                oversized_bytes = b"0" * (205 * 1024 * 1024)
-                import base64
-                b64_str = base64.b64encode(oversized_bytes).decode("ascii")
-                req_oversized.json = AsyncMock(return_value={
-                    "message_text": "Too large video",
-                    "media_base64": b64_str,
-                    "media_type": "video"
-                })
+                # 1. Early Content-Length rejection when exceeding 250MB
+                req_header_oversized = MagicMock()
+                req_header_oversized.headers = {
+                    "content-type": "multipart/form-data; boundary=---test",
+                    "content-length": str(255 * 1024 * 1024),
+                }
 
-                with self.assertRaises(HTTPException) as ctx:
+                with self.assertRaises(HTTPException) as ctx_hdr:
                     await admin_broadcast(
-                        request=req_oversized,
+                        request=req_header_oversized,
                         background_tasks=BackgroundTasks(),
                         admin_user=admin
                     )
-                self.assertEqual(ctx.exception.status_code, 400)
-                self.assertIn("200 ميجابايت", ctx.exception.detail)
+                self.assertEqual(ctx_hdr.exception.status_code, 413)
+                self.assertIn("250 ميجابايت", ctx_hdr.exception.detail)
+
+                # 2. Streaming multipart upload rejection when total streamed bytes exceed 250MB
+                one_mb_chunk = b"0" * (1024 * 1024)
+                file_obj = MagicMock()
+                file_obj.filename = "oversized.mp4"
+                file_obj.content_type = "video/mp4"
+                file_obj.read = AsyncMock(side_effect=[one_mb_chunk] * 251 + [b""])
+
+                form_data = {
+                    "message_text": "Too large streaming video",
+                    "media_file": file_obj,
+                }
+                req_stream_oversized = MagicMock()
+                req_stream_oversized.headers = {"content-type": "multipart/form-data; boundary=---test"}
+                req_stream_oversized.form = AsyncMock(return_value=form_data)
+
+                with self.assertRaises(HTTPException) as ctx_stream:
+                    await admin_broadcast(
+                        request=req_stream_oversized,
+                        background_tasks=BackgroundTasks(),
+                        admin_user=admin
+                    )
+                self.assertEqual(ctx_stream.exception.status_code, 413)
+                self.assertIn("250 ميجابايت", ctx_stream.exception.detail)
 
         self.loop.run_until_complete(run())
 

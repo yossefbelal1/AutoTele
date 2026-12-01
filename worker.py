@@ -29,6 +29,7 @@ from sqlalchemy import select, update, delete, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db_manager import (
+    init_db,
     AsyncSessionLocal,
     TelegramAccount,
     ActiveAd,
@@ -10717,12 +10718,39 @@ async def daily_status_bot_health_worker():
         await asyncio.sleep(86400)
 
 
+async def _init_db_with_retry(max_attempts: int = 5, retry_delay: float = 2.0) -> None:
+    """Initialize database schema before background polling starts, retrying if Postgres is warming up."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            await init_db()
+            return
+        except Exception as e:
+            if attempt >= max_attempts:
+                logger.critical(f"Database initialization failed after {max_attempts} attempts: {e}")
+                raise
+            logger.warning(
+                f"Database initialization attempt {attempt}/{max_attempts} failed (Postgres warming up?): {e}"
+            )
+            await asyncio.sleep(retry_delay)
+
+
+async def _run_status_bot_safely() -> None:
+    """Run start_status_bot() in a guarded coroutine so exceptions do not leak on a background task."""
+    try:
+        from status_bot import start_status_bot
+        await start_status_bot()
+    except asyncio.CancelledError:
+        raise
+    except Exception as sbe:
+        logger.error(f"Error starting status bot: {sbe}")
+
+
 async def start_global_engine():
     global global_worker_running
     global_worker_running = True
+    await _init_db_with_retry()
     try:
-        from status_bot import start_status_bot
-        asyncio.create_task(start_status_bot())
+        asyncio.create_task(_run_status_bot_safely())
     except Exception as sbe:
         logger.error(f"Error starting status bot: {sbe}")
     try:
