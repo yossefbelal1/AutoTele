@@ -6132,7 +6132,9 @@ async def supervisor_loop():
             async with AsyncSessionLocal() as session:
                 now = datetime.now(timezone.utc)
                 stmt = select(TelegramAccount).join(User).where(
-                    TelegramAccount.status.in_(["active", "error", "paused"]),
+                    TelegramAccount.status.in_(["active", "error", "paused", "stopped", "inactive"]),
+                    TelegramAccount.string_session.isnot(None),
+                    TelegramAccount.string_session != "",
                     User.subscription_end > now,
                     User.subscription_status == "active"
                 )
@@ -6532,14 +6534,33 @@ async def start_tenant_worker(account: TelegramAccount):
         await asyncio.sleep(min(fw.value, 60))
     except Exception as e:
         logger.error(f"Failed to start worker for tenant {tenant_id}: {e}")
-        from pyrogram.errors import UserDeactivated, AuthKeyUnregistered, AuthKeyDuplicated, SessionRevoked, Unauthorized
+        from pyrogram.errors import UserDeactivated, AuthKeyUnregistered, AuthKeyDuplicated, SessionRevoked
         err_str = str(e).lower()
-        is_perm_ban = isinstance(e, (UserDeactivated, AuthKeyUnregistered, AuthKeyDuplicated, SessionRevoked, Unauthorized)) or any(k in err_str for k in ["deactivated", "auth_key_unregistered", "auth_key_duplicated", "session_revoked", "user_deactivated", "unauthorized"])
+        is_proxy_or_net = any(k in err_str for k in ["socks", "proxy", "timeout", "timed out", "connection", "network", "reset by peer"])
+        is_perm_ban = (not is_proxy_or_net) and (
+            isinstance(e, (UserDeactivated, AuthKeyUnregistered, AuthKeyDuplicated, SessionRevoked))
+            or any(k in err_str for k in ["user_deactivated", "auth_key_unregistered", "auth_key_duplicated", "session_revoked"])
+        )
         try:
             async with AsyncSessionLocal() as db_sess:
-                db_acc = (await db_sess.execute(select(TelegramAccount).where(TelegramAccount.id == tenant_id))).scalar_one_or_none()
-                if db_acc:
-                    db_acc.status = "banned" if is_perm_ban else "error"
+                row = (await db_sess.execute(
+                    select(TelegramAccount, User)
+                    .join(User, TelegramAccount.user_id == User.id)
+                    .where(TelegramAccount.id == tenant_id)
+                )).first()
+                if row:
+                    db_acc, db_owner = row
+                    now_chk = datetime.now(timezone.utc)
+                    sub_end = db_owner.subscription_end
+                    if sub_end and sub_end.tzinfo is None:
+                        sub_end = sub_end.replace(tzinfo=timezone.utc)
+                    owner_active = db_owner.subscription_status == "active" and sub_end is not None and sub_end > now_chk
+                    if owner_active:
+                        db_acc.status = "banned" if is_perm_ban else "error"
+                    else:
+                        # Never mark an expired user's preserved session as permanently banned; pause cleanly
+                        db_acc.status = "stopped"
+                        is_perm_ban = False
                     await db_sess.commit()
                     logger.info(f"Updated tenant {tenant_id} status to '{db_acc.status}' in DB.")
         except Exception as dbe:
@@ -9844,6 +9865,69 @@ async def redis_pubsub_listener():
                             await publish_tenant_live_event(tenant_id, {"type": "progress_update", "status": "stopped", "percent": 0, "active": False})
                         except Exception as e_pub:
                             logger.error(f"Error publishing live stop event in cancel_jobs: {e_pub}")
+
+                    elif command in ("wake_worker", "reboot_worker") and tenant_id:
+                        logger.info(f"Received {command} command via Redis Pub/Sub for tenant {tenant_id}")
+                        async def _wake_or_reboot_tenant(tid: int, force_reboot: bool) -> None:
+                            try:
+                                if force_reboot and tid in running_clients:
+                                    await stop_tenant_worker(tid, reason="Admin Reboot/Renewal Requested")
+                                if tid in starting_tenants:
+                                    return
+                                now_w = datetime.now(timezone.utc)
+                                async with AsyncSessionLocal() as w_sess:
+                                    row = (await w_sess.execute(
+                                        select(TelegramAccount, User)
+                                        .join(User, TelegramAccount.user_id == User.id)
+                                        .where(TelegramAccount.id == tid)
+                                    )).first()
+                                    if not row:
+                                        return
+                                    acc_obj, owner_obj = row
+                                    sub_end = owner_obj.subscription_end
+                                    if sub_end and sub_end.tzinfo is None:
+                                        sub_end = sub_end.replace(tzinfo=timezone.utc)
+                                    if owner_obj.subscription_status != "active" or not sub_end or sub_end <= now_w:
+                                        return
+                                    if not (acc_obj.string_session or "").strip():
+                                        return
+                                    acc_data = {
+                                        "id": acc_obj.id,
+                                        "user_id": acc_obj.user_id,
+                                        "phone": acc_obj.phone,
+                                        "api_id": acc_obj.api_id,
+                                        "api_hash": acc_obj.api_hash,
+                                        "string_session": acc_obj.string_session,
+                                        "status": acc_obj.status,
+                                        "needs_reboot": False,
+                                        "proxy_host": acc_obj.proxy_host,
+                                        "proxy_port": acc_obj.proxy_port,
+                                        "proxy_username": acc_obj.proxy_username,
+                                        "proxy_password": acc_obj.proxy_password,
+                                    }
+                                    acc_obj.needs_reboot = False
+                                    if acc_obj.status != "active":
+                                        acc_obj.status = "active"
+                                    w_sess.add(acc_obj)
+                                    await w_sess.commit()
+
+                                existing_client = running_clients.get(tid)
+                                if not force_reboot and existing_client and existing_client.is_connected:
+                                    return
+
+                                class _TempWakeAcc:
+                                    pass
+                                t_acc = _TempWakeAcc()
+                                for k, v in acc_data.items():
+                                    setattr(t_acc, k, v)
+                                asyncio.create_task(start_tenant_worker(t_acc))
+                            except Exception as wake_err:
+                                logger.error(f"Failed immediate wake/reboot for tenant {tid}: {wake_err}")
+                        asyncio.create_task(_wake_or_reboot_tenant(int(tenant_id), command == "reboot_worker"))
+
+                    elif command == "stop_worker" and tenant_id:
+                        logger.info(f"Received stop_worker command via Redis Pub/Sub for tenant {tenant_id}")
+                        asyncio.create_task(stop_tenant_worker(int(tenant_id), reason="Admin Stop Requested"))
                         
                 elif channel == notif_ch:
                     user_id = data.get("user_id")

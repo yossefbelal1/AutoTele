@@ -767,10 +767,12 @@ async def get_user_subscription(user_id: int = Depends(get_current_user)):
         is_active = sub_end > now
         sub_status = "Active" if is_active else "Expired"
 
-        # Sync DB status if it's stale (fix consistency on-the-fly)
-        if is_active and user.subscription_status != "active":
+        # Sync DB status if it's stale (fix consistency on-the-fly, never override banned/pending_approval)
+        if is_active and user.subscription_status not in ("active", "banned", "pending_approval"):
             user.subscription_status = "active"
+            reactivated_ids = await reactivate_user_after_renewal(session, user)
             await session.commit()
+            await publish_worker_wake(reactivated_ids)
         elif not is_active and user.subscription_status == "active":
             user.subscription_status = "expired"
             await session.commit()
@@ -912,8 +914,8 @@ async def get_user_health(user_id: int = Depends(get_current_user)):
         components = {}
         issues = []
 
-        # 1. Telegram Account
-        if not tg_account:
+        # 1. Telegram Account (always preserve saved session across long expiry; never force re-link unless active session is genuinely banned)
+        if not tg_account or not (getattr(tg_account, "string_session", None) or "").strip():
             components["telegram_account"] = {
                 "status": "error",
                 "label": "حساب التليجرام",
@@ -923,7 +925,17 @@ async def get_user_health(user_id: int = Depends(get_current_user)):
                 "action_url": "/app/engines/connect"
             }
             issues.append({"level": "error", "component": "telegram_account", "action": "/app/engines/connect", "action_label": "ربط المحرك"})
-        elif tg_account.status == "active":
+        elif not is_sub_active:
+            components["telegram_account"] = {
+                "status": "warning",
+                "label": "حساب التليجرام",
+                "title": "محفوظ وجاهز للتشغيل فور التجديد",
+                "phone": tg_account.phone,
+                "message": f"حسابك السحابي ({tg_account.phone}) محفوظ بأمان ولن يُطلب منك إعادة ربطه. بمجرد تجديد الاشتراك سيعود للعمل تلقائياً.",
+                "action_label": "تجديد الاشتراك",
+                "action_url": "/app/billing"
+            }
+        elif tg_account.status == "active" and not tg_account.needs_reboot:
             components["telegram_account"] = {
                 "status": "healthy",
                 "label": "حساب التليجرام",
@@ -933,24 +945,24 @@ async def get_user_health(user_id: int = Depends(get_current_user)):
                 "action_label": None,
                 "action_url": None
             }
-        elif tg_account.status in ["paused", "stopped"]:
+        elif tg_account.status in ["paused", "stopped", "error", "inactive", "unauthorized"] or tg_account.needs_reboot:
             components["telegram_account"] = {
-                "status": "warning",
+                "status": "recovering",
                 "label": "حساب التليجرام",
-                "title": "متوقف مؤقتاً",
+                "title": "جاري إعادة تنشيط المحرك تلقائياً",
                 "phone": tg_account.phone,
-                "message": "تم إيقاف النشر والمزامنة مؤقتاً لهذا الحساب. يمكنك استئناف العمل بضغطة زر.",
-                "action_label": "استئناف التشغيل",
-                "action_url": "/app/engines/connect"
+                "message": f"حسابك السحابي ({tg_account.phone}) محفوظ واشتراكك نشط؛ يقوم النظام الآن باستعادة الاتصال السحابي تلقائياً خلال ثوانٍ دون حاجة لإعادة الربط.",
+                "action_label": "تحديث الفحص",
+                "action_url": "/app/health"
             }
-            issues.append({"level": "warning", "component": "telegram_account", "action": "/app/engines/connect", "action_label": "استئناف التشغيل"})
-        else: # banned, error
+            issues.append({"level": "warning", "component": "telegram_account", "action": "/app/health", "action_label": "تحديث الفحص"})
+        else: # banned (genuinely revoked while subscription was active)
             components["telegram_account"] = {
                 "status": "error",
                 "label": "حساب التليجرام",
                 "title": "يحتاج لإعادة الربط",
                 "phone": tg_account.phone,
-                "message": "انتهت جلسة تليجرام أو تغيرت بيانات الاعتماد، يرجى إعادة الربط السحابي لتشغيل المحرك.",
+                "message": "انتهت جلسة تليجرام أو تغيرت بيانات الاعتماد من داخل تليجرام، يرجى إعادة الربط السحابي لتشغيل المحرك.",
                 "action_label": "إعادة ربط الحساب",
                 "action_url": "/app/engines/connect"
             }
@@ -964,13 +976,40 @@ async def get_user_health(user_id: int = Depends(get_current_user)):
         except Exception:
             redis_ok = False
 
-        if not tg_account or tg_account.status != "active":
+        if not tg_account or not (getattr(tg_account, "string_session", None) or "").strip():
             components["engine"] = {
                 "status": "idle",
                 "label": "المحرك السحابي",
                 "title": "في وضع الاستعداد",
-                "message": "المحرك السحابي بانتظار تنشيط أو ربط حساب التليجرام للانطلاق.",
-                "action_label": "تنشيط المحرك",
+                "message": "المحرك السحابي بانتظار ربط حساب التليجرام للانطلاق.",
+                "action_label": "ربط المحرك الآن",
+                "action_url": "/app/engines/connect"
+            }
+        elif not is_sub_active:
+            components["engine"] = {
+                "status": "idle",
+                "label": "المحرك السحابي",
+                "title": "متوقف مؤقتاً لانتهاء الاشتراك",
+                "message": "جلسة التليجرام محفوظة بالكامل؛ سيعود المحرك السحابي للعمل تلقائياً فور تجديد اشتراكك.",
+                "action_label": "تجديد الاشتراك الآن",
+                "action_url": "/app/billing"
+            }
+        elif tg_account.status in ["paused", "stopped", "error", "inactive", "unauthorized"] or tg_account.needs_reboot:
+            components["engine"] = {
+                "status": "recovering",
+                "label": "المحرك السحابي",
+                "title": "جاري تشغيل واستعادة المحرك تلقائياً...",
+                "message": "اشتراكك نشط وجلستك محفوظة، ويتم الآن تشغيل المحرك السحابي واستئناف العمل تلقائياً.",
+                "action_label": "تحديث الفحص",
+                "action_url": "/app/health"
+            }
+        elif tg_account.status != "active":
+            components["engine"] = {
+                "status": "idle",
+                "label": "المحرك السحابي",
+                "title": "بانتظار مراجعة الجلسة",
+                "message": "تحتاج جلسة التليجرام إلى إعادة ربط سحابي.",
+                "action_label": "إعادة الربط",
                 "action_url": "/app/engines/connect"
             }
         elif redis_ok:
@@ -3538,6 +3577,102 @@ async def send_renewal_alert_task(user_id: int, plan_label: str, new_end_str: st
     except Exception as e:
         logger.error(f"Failed to publish user renewal alert to Redis: {e}")
 
+
+async def reactivate_user_after_renewal(
+    session: AsyncSession,
+    user: User,
+    *,
+    clear_ban_cache: bool = True,
+    enqueue_update: bool = True,
+) -> list[int]:
+    """Reset alert/shutdown flags, preserve and revive linked Telegram accounts, and queue wake-up."""
+    user.sub_alert_5d_sent = False
+    user.sub_alert_4d_sent = False
+    user.sub_alert_3d_sent = False
+    user.sub_alert_2d_sent = False
+    user.sub_alert_24h_sent = False
+    user.sub_alert_expired_sent = False
+    user.sub_shutdown_executed = False
+
+    if clear_ban_cache:
+        try:
+            await redis_client.delete(f"user:banned:{user.id}")
+        except Exception:
+            pass
+
+    if not user.proxy_host:
+        assigned_host = await get_least_used_proxy(session)
+        if assigned_host:
+            user.proxy_host = assigned_host
+            user.proxy_port = PROXY_PORT
+            user.proxy_username = PROXY_USERNAME
+            user.proxy_password = PROXY_PASSWORD
+
+    session.add(user)
+
+    from db_manager import WebCampaignTask
+    accounts = (
+        await session.execute(select(TelegramAccount).where(TelegramAccount.user_id == user.id))
+    ).scalars().all()
+
+    reactivated_ids: list[int] = []
+    for acc in accounts:
+        acc.proxy_host = user.proxy_host
+        acc.proxy_port = user.proxy_port
+        acc.proxy_username = user.proxy_username
+        acc.proxy_password = user.proxy_password
+
+        if (getattr(acc, "string_session", None) or "").strip():
+            # Preserve linked Telegram session across arbitrary expiry duration and auto-revive immediately
+            acc.status = "active"
+            acc.needs_reboot = True
+            reactivated_ids.append(acc.id)
+
+            try:
+                await redis_client.delete(f"tenant:{acc.id}:ratelimit")
+                await redis_client.delete(f"tenant:{acc.id}:crawl_in_progress")
+                await redis_client.delete(f"tenant:{acc.id}:campaign_global_pause")
+            except Exception:
+                pass
+
+            if enqueue_update:
+                try:
+                    pending_up = await session.execute(
+                        select(WebCampaignTask.id).where(
+                            WebCampaignTask.telegram_account_id == acc.id,
+                            WebCampaignTask.campaign_type == "update",
+                            WebCampaignTask.status.in_(["pending", "processing"]),
+                        )
+                    )
+                    if not pending_up.scalar_one_or_none():
+                        session.add(
+                            WebCampaignTask(
+                                telegram_account_id=acc.id,
+                                campaign_type="update",
+                                delay_start=0,
+                                status="pending",
+                            )
+                        )
+                except Exception as upd_err:
+                    logger.error(f"Failed to enqueue update task for reactivated account {acc.id}: {upd_err}")
+
+        session.add(acc)
+
+    return reactivated_ids
+
+
+async def publish_worker_wake(account_ids: list[int], command: str = "wake_worker") -> None:
+    """Notify worker service via Redis Pub/Sub after DB commit so renewed accounts reconnect immediately."""
+    for acc_id in account_ids or []:
+        try:
+            await redis_client.publish(
+                pubsub_channel("saas_tenant_commands"),
+                json.dumps({"tenant_id": acc_id, "command": command}),
+            )
+        except Exception as pub_err:
+            logger.debug(f"Failed to publish {command} for tenant {acc_id}: {pub_err}")
+
+
 import random
 
 class AdminLoginReq(BaseModel):
@@ -4050,6 +4185,7 @@ async def admin_bulk_extend_subscriptions(req: BulkExtendReq, admin_user: User =
         users = (await session.execute(stmt)).scalars().all()
 
         extended_count = 0
+        all_reactivated_ids: list[int] = []
         for u in users:
             curr_end = u.subscription_end
             if curr_end and curr_end.tzinfo is None:
@@ -4058,7 +4194,7 @@ async def admin_bulk_extend_subscriptions(req: BulkExtendReq, admin_user: User =
             base_date = max(now, curr_end) if curr_end else now
             u.subscription_end = base_date + timedelta(days=req.days)
             u.subscription_status = "active"
-            session.add(u)
+            all_reactivated_ids.extend(await reactivate_user_after_renewal(session, u, enqueue_update=False))
 
             notif = SubscriptionNotificationLog(
                 user_id=u.id,
@@ -4082,6 +4218,7 @@ async def admin_bulk_extend_subscriptions(req: BulkExtendReq, admin_user: User =
             extended_count += 1
 
         await session.commit()
+        await publish_worker_wake(all_reactivated_ids)
         logger.info(f"Admin {admin_user.email} bulk-extended {extended_count} subscriptions by {req.days} days.")
         return {
             "status": "success",
@@ -4303,19 +4440,6 @@ async def verify_payment(req: VerifyPaymentReq, background_tasks: BackgroundTask
                 user.proxy_username = PROXY_USERNAME if assigned_host else None
                 user.proxy_password = PROXY_PASSWORD if assigned_host else None
 
-            session.add(user)
-
-            from db_manager import TelegramAccount
-            stmt_acc = select(TelegramAccount).where(TelegramAccount.user_id == user.id)
-            accounts = (await session.execute(stmt_acc)).scalars().all()
-            for acc in accounts:
-                acc.proxy_host = user.proxy_host
-                acc.proxy_port = user.proxy_port
-                acc.proxy_username = user.proxy_username
-                acc.proxy_password = user.proxy_password
-                acc.needs_reboot = True
-                session.add(acc)
-
             payment.status = "approved"
 
             now = datetime.now(timezone.utc)
@@ -4336,36 +4460,10 @@ async def verify_payment(req: VerifyPaymentReq, background_tasks: BackgroundTask
             user.subscription_plan = payment.plan_selected
             user.subscription_status = "active"
             user.subscription_end = new_end
-            user.sub_alert_2d_sent = False
-            user.sub_alert_24h_sent = False
-            user.sub_alert_expired_sent = False
-            user.sub_shutdown_executed = False
-
-            # Auto-enqueue update (.تحديث) command for any associated telegram accounts
-            try:
-                from db_manager import WebCampaignTask
-                stmt_acc = select(TelegramAccount).where(TelegramAccount.user_id == user.id)
-                accounts_for_up = (await session.execute(stmt_acc)).scalars().all()
-                for acc_item in accounts_for_up:
-                    pending_up = await session.execute(
-                        select(WebCampaignTask.id).where(
-                            WebCampaignTask.telegram_account_id == acc_item.id,
-                            WebCampaignTask.campaign_type == "update",
-                            WebCampaignTask.status.in_(["pending", "processing"])
-                        )
-                    )
-                    if not pending_up.scalar_one_or_none():
-                        session.add(WebCampaignTask(
-                            telegram_account_id=acc_item.id,
-                            campaign_type="update",
-                            delay_start=0,
-                            status="pending"
-                        ))
-                        logger.info(f"Auto-enqueued 'update' task for account {acc_item.id} upon verify_payment.")
-            except Exception as vpe:
-                logger.error(f"Failed to auto-enqueue update task in verify_payment: {vpe}")
+            reactivated_ids = await reactivate_user_after_renewal(session, user)
 
             await session.commit()
+            await publish_worker_wake(reactivated_ids)
 
             background_tasks.add_task(send_renewal_alert_task, user.id, OFFICIAL_PLANS[payment.plan_selected]['label'], new_end.strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -4438,51 +4536,10 @@ async def approve_payment(payment_id: int, background_tasks: BackgroundTasks, ad
         user.subscription_plan = payment.plan_selected
         user.subscription_status = "active"
         user.subscription_end = new_end
-        user.sub_alert_2d_sent = False
-        user.sub_alert_24h_sent = False
-        user.sub_alert_expired_sent = False
-        user.sub_shutdown_executed = False
-
-        if not user.proxy_host:
-            assigned_host = await get_least_used_proxy(session)
-            user.proxy_host = assigned_host
-            user.proxy_port = PROXY_PORT
-            user.proxy_username = PROXY_USERNAME
-            user.proxy_password = PROXY_PASSWORD
-
-        session.add(user)
-
-        stmt_acc = select(TelegramAccount).where(TelegramAccount.user_id == user.id)
-        accounts = (await session.execute(stmt_acc)).scalars().all()
-        for acc in accounts:
-            acc.proxy_host = user.proxy_host
-            acc.proxy_port = user.proxy_port
-            acc.proxy_username = user.proxy_username
-            acc.proxy_password = user.proxy_password
-            acc.needs_reboot = True
-            session.add(acc)
-            # Auto-enqueue update (.تحديث) command upon subscription approval
-            try:
-                from db_manager import WebCampaignTask
-                pending_up = await session.execute(
-                    select(WebCampaignTask.id).where(
-                        WebCampaignTask.telegram_account_id == acc.id,
-                        WebCampaignTask.campaign_type == "update",
-                        WebCampaignTask.status.in_(["pending", "processing"])
-                    )
-                )
-                if not pending_up.scalar_one_or_none():
-                    session.add(WebCampaignTask(
-                        telegram_account_id=acc.id,
-                        campaign_type="update",
-                        delay_start=0,
-                        status="pending"
-                    ))
-                    logger.info(f"Auto-enqueued 'update' task for account {acc.id} upon subscription approval.")
-            except Exception as ape:
-                logger.error(f"Failed to auto-enqueue update task in approve_payment for account {acc.id}: {ape}")
+        reactivated_ids = await reactivate_user_after_renewal(session, user)
 
         await session.commit()
+        await publish_worker_wake(reactivated_ids)
         plan_label = OFFICIAL_PLANS[payment.plan_selected]["label"]
 
         background_tasks.add_task(send_renewal_alert_task, user.id, plan_label, new_end.strftime("%Y-%m-%d %H:%M:%S"))
@@ -4686,17 +4743,24 @@ async def modify_subscription(target_user_id: int, req: ModifySubscriptionReq, b
         if not user:
             raise HTTPException(status_code=404, detail="المستخدم غير موجود")
 
+        now = datetime.now(timezone.utc)
+        old_status = user.subscription_status
+        old_end = user.subscription_end
+        if old_end and old_end.tzinfo is None:
+            old_end = old_end.replace(tzinfo=timezone.utc)
+
+        raw_end = (req.subscription_end or "").strip()
         try:
-            if len(req.subscription_end) == 10:
-                end_dt = datetime.strptime(req.subscription_end, "%Y-%m-%d")
+            if len(raw_end) == 10:
+                end_dt = datetime.strptime(raw_end, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
             else:
-                clean_end = req.subscription_end.replace("Z", "+00:00")
+                clean_end = raw_end.replace("Z", "+00:00")
                 if "T" in clean_end:
                     try:
                         end_dt = datetime.fromisoformat(clean_end)
                     except ValueError:
                         dt_part = clean_end.split("T")[0]
-                        end_dt = datetime.strptime(dt_part, "%Y-%m-%d")
+                        end_dt = datetime.strptime(dt_part, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
                 else:
                     end_dt = datetime.fromisoformat(clean_end)
 
@@ -4705,30 +4769,44 @@ async def modify_subscription(target_user_id: int, req: ModifySubscriptionReq, b
         except Exception:
             raise HTTPException(status_code=400, detail="تنسيق التاريخ غير صحيح. استخدم YYYY-MM-DD")
 
+        date_moved_forward = (
+            old_end is not None
+            and (
+                (len(raw_end) == 10 and end_dt.date() > old_end.date())
+                or (len(raw_end) > 10 and end_dt > old_end)
+            )
+        )
+        requested_status = (req.subscription_status or "").strip() or "active"
+        if requested_status == "banned":
+            resolved_status = "banned"
+        elif end_dt > now and (
+            requested_status == "active"
+            or old_status != "active"
+            or date_moved_forward
+        ):
+            # Prevent stale "expired" / "pending_approval" status when extending to a future date
+            resolved_status = "active"
+        elif requested_status == "active" and end_dt <= now:
+            raise HTTPException(
+                status_code=400,
+                detail="لا يمكن تفعيل الاشتراك بتاريخ انتهاء في الماضي؛ يرجى اختيار تاريخ مستقبلي أو الضغط على + أسبوعين / + شهر كامل.",
+            )
+        elif requested_status == "expired":
+            resolved_status = "expired"
+            if end_dt > now:
+                end_dt = now - timedelta(seconds=1)
+        elif requested_status == "pending_approval":
+            resolved_status = "pending_approval"
+        else:
+            resolved_status = "active" if end_dt > now else "expired"
+
         if req.full_name is not None:
             clean_name = req.full_name.strip()
             user.full_name = clean_name if clean_name else (user.email.split("@")[0] if user.email else "")
         user.subscription_plan = req.subscription_plan
-        user.subscription_status = req.subscription_status
+        user.subscription_status = resolved_status
         user.subscription_end = end_dt
-        if req.subscription_status == "banned":
-            try:
-                await redis_client.set(f"user:banned:{user.id}", "1", ex=2592000)
-            except Exception:
-                pass
-        else:
-            try:
-                await redis_client.delete(f"user:banned:{user.id}")
-            except Exception:
-                pass
-        if req.subscription_status == "active":
-            user.sub_alert_5d_sent = False
-            user.sub_alert_4d_sent = False
-            user.sub_alert_3d_sent = False
-            user.sub_alert_2d_sent = False
-            user.sub_alert_24h_sent = False
-            user.sub_alert_expired_sent = False
-            user.sub_shutdown_executed = False
+
         if req.is_admin is not None:
             user.is_admin = req.is_admin
 
@@ -4745,55 +4823,53 @@ async def modify_subscription(target_user_id: int, req: ModifySubscriptionReq, b
             user.proxy_username = req.proxy_username.strip() if req.proxy_username else None
             user.proxy_password = req.proxy_password.strip() if req.proxy_password else None
 
-        if user.subscription_status == "active" and not user.proxy_host:
-            assigned_host = await get_least_used_proxy(session)
-            user.proxy_host = assigned_host
-            user.proxy_port = PROXY_PORT
-            user.proxy_username = PROXY_USERNAME
-            user.proxy_password = PROXY_PASSWORD
-
-        session.add(user)
-
-        stmt_acc = select(TelegramAccount).where(TelegramAccount.user_id == user.id)
-        accounts = (await session.execute(stmt_acc)).scalars().all()
-        for acc in accounts:
-            acc.proxy_host = user.proxy_host
-            acc.proxy_port = user.proxy_port
-            acc.proxy_username = user.proxy_username
-            acc.proxy_password = user.proxy_password
-            acc.needs_reboot = True
-            session.add(acc)
-            if req.subscription_status == "active":
-                try:
-                    from db_manager import WebCampaignTask
-                    pending_up = await session.execute(
-                        select(WebCampaignTask.id).where(
-                            WebCampaignTask.telegram_account_id == acc.id,
-                            WebCampaignTask.campaign_type == "update",
-                            WebCampaignTask.status.in_(["pending", "processing"])
-                        )
-                    )
-                    if not pending_up.scalar_one_or_none():
-                        session.add(WebCampaignTask(
-                            telegram_account_id=acc.id,
-                            campaign_type="update",
-                            delay_start=0,
-                            status="pending"
-                        ))
-                        logger.info(f"Auto-enqueued 'update' task for account {acc.id} upon subscription active modification.")
-                except Exception as mse:
-                    logger.error(f"Failed to auto-enqueue update task in modify_subscription for account {acc.id}: {mse}")
+        reactivated_ids: list[int] = []
+        if resolved_status == "banned":
+            try:
+                await redis_client.set(f"user:banned:{user.id}", "1", ex=2592000)
+            except Exception:
+                pass
+            session.add(user)
+            accounts = (await session.execute(select(TelegramAccount).where(TelegramAccount.user_id == user.id))).scalars().all()
+            for acc in accounts:
+                acc.proxy_host = user.proxy_host
+                acc.proxy_port = user.proxy_port
+                acc.proxy_username = user.proxy_username
+                acc.proxy_password = user.proxy_password
+                session.add(acc)
+        elif resolved_status == "active":
+            reactivated_ids = await reactivate_user_after_renewal(session, user)
+        else:
+            try:
+                await redis_client.delete(f"user:banned:{user.id}")
+            except Exception:
+                pass
+            session.add(user)
+            accounts = (await session.execute(select(TelegramAccount).where(TelegramAccount.user_id == user.id))).scalars().all()
+            for acc in accounts:
+                acc.proxy_host = user.proxy_host
+                acc.proxy_port = user.proxy_port
+                acc.proxy_username = user.proxy_username
+                acc.proxy_password = user.proxy_password
+                session.add(acc)
 
         await session.commit()
+        await publish_worker_wake(reactivated_ids)
 
         if user.subscription_status == "active":
             plan_label = OFFICIAL_PLANS.get(user.subscription_plan, {}).get("label", user.subscription_plan)
             background_tasks.add_task(send_renewal_alert_task, user.id, plan_label, end_dt.strftime("%Y-%m-%d %H:%M:%S"))
 
-        return {"status": "success", "message": "تم تعديل بيانات اشتراك المستخدم بنجاح"}
+        return {
+            "status": "success",
+            "message": "تم تعديل بيانات اشتراك المستخدم بنجاح",
+            "subscription_status": user.subscription_status,
+            "subscription_plan": user.subscription_plan,
+            "subscription_end": user.subscription_end.strftime("%Y-%m-%d"),
+        }
 
 class QuickExtendReq(BaseModel):
-    plan: str  # "biweekly" or "monthly"
+    plan: str  # "biweekly", "weekly", "monthly", "half_year", "yearly"
 
 @app.post("/admin/users/{target_user_id}/quick-extend")
 async def quick_extend_user_subscription(
@@ -4805,9 +4881,11 @@ async def quick_extend_user_subscription(
     days_map = {
         "biweekly": 14,
         "weekly": 14,
-        "monthly": 30
+        "monthly": 30,
+        "half_year": 180,
+        "yearly": 365,
     }
-    days = days_map.get(req.plan, 30)
+    days = OFFICIAL_PLANS.get(req.plan, {}).get("duration_days") or days_map.get(req.plan, 30)
     async with AsyncSessionLocal() as session:
         user = (await session.execute(select(User).where(User.id == target_user_id))).scalar_one_or_none()
         if not user:
@@ -4826,21 +4904,17 @@ async def quick_extend_user_subscription(
         user.subscription_plan = req.plan
         user.subscription_status = "active"
         user.subscription_end = new_end
-        user.sub_alert_5d_sent = False
-        user.sub_alert_4d_sent = False
-        user.sub_alert_3d_sent = False
-        user.sub_alert_2d_sent = False
-        user.sub_alert_24h_sent = False
-        user.sub_alert_expired_sent = False
-        user.sub_shutdown_executed = False
+        reactivated_ids = await reactivate_user_after_renewal(session, user)
 
-        session.add(user)
         await session.commit()
+        await publish_worker_wake(reactivated_ids)
 
         plan_labels = {
             "biweekly": "أسبوعين ($20)",
             "weekly": "أسبوعين ($20)",
-            "monthly": "شهر كامل ($40)"
+            "monthly": "شهر كامل ($40)",
+            "half_year": "6 شهور",
+            "yearly": "سنوي",
         }
         label = plan_labels.get(req.plan, f"{days} يوم")
         plan_official_label = OFFICIAL_PLANS.get(req.plan, {}).get("label", label)
@@ -4878,6 +4952,7 @@ async def admin_change_user_password(target_user_id: int, req: AdminChangePasswo
         }
 
 @app.post("/admin/users/{target_user_id}/reboot")
+@app.post("/admin/users/{target_user_id}/actions/reboot")
 async def reboot_user_service(target_user_id: int, admin_user: User = Depends(check_admin_user)):
     async with AsyncSessionLocal() as session:
         user = (await session.execute(select(User).where(User.id == target_user_id))).scalar_one_or_none()
@@ -4891,6 +4966,7 @@ async def reboot_user_service(target_user_id: int, admin_user: User = Depends(ch
         if not accounts:
             return {"status": "warning", "message": "المستخدم غير مربوط بأي حساب تليجرام حالياً، لا توجد محركات لإعادة تشغيلها."}
 
+        reactivated_ids: list[int] = []
         for acc in accounts:
             try:
                 from cache_manager import redis_client
@@ -4898,11 +4974,14 @@ async def reboot_user_service(target_user_id: int, admin_user: User = Depends(ch
                 await redis_client.delete(f"tenant:{acc.id}:crawl_in_progress")
             except Exception:
                 pass
-            acc.status = "active"
-            acc.needs_reboot = True
+            if (getattr(acc, "string_session", None) or "").strip():
+                acc.status = "active"
+                acc.needs_reboot = True
+                reactivated_ids.append(acc.id)
             session.add(acc)
 
         await session.commit()
+        await publish_worker_wake(reactivated_ids, command="reboot_worker")
         return {"status": "success", "message": "تم إرسال أمر إعادة التشغيل وتنظيف الكاش لجميع محركات العميل بنجاح"}
 
 @app.delete("/admin/users/{target_user_id}")
@@ -5001,15 +5080,9 @@ async def admin_approve_user_trial(target_user_id: int, admin_user: User = Depen
         user.subscription_end = now + timedelta(days=3)
         user.credits = max(user.credits, 500)
 
-        if not user.proxy_host:
-            assigned_host = await get_least_used_proxy(session)
-            user.proxy_host = assigned_host
-            user.proxy_port = PROXY_PORT if assigned_host else None
-            user.proxy_username = PROXY_USERNAME if assigned_host else None
-            user.proxy_password = PROXY_PASSWORD if assigned_host else None
-
-        session.add(user)
+        reactivated_ids = await reactivate_user_after_renewal(session, user, enqueue_update=False)
         await session.commit()
+        await publish_worker_wake(reactivated_ids)
         logger.info(f"==> [ADMIN] Admin {admin_user.email} approved user {user.id} ({user.email}) for 3 days trial")
         return {
             "status": "success",
@@ -5100,20 +5173,16 @@ async def admin_approve_all_pending(admin_user: User = Depends(check_admin_user)
         now = datetime.now(timezone.utc)
         pending_users = (await session.execute(select(User).where(User.subscription_status == "pending_approval"))).scalars().all()
         count = len(pending_users)
+        all_reactivated_ids: list[int] = []
         for u in pending_users:
             u.subscription_plan = "trial"
             u.subscription_status = "active"
             u.subscription_start = now
             u.subscription_end = now + timedelta(days=3)
             u.credits = max(u.credits, 500)
-            if not u.proxy_host:
-                assigned_host = await get_least_used_proxy(session)
-                u.proxy_host = assigned_host
-                u.proxy_port = PROXY_PORT if assigned_host else None
-                u.proxy_username = PROXY_USERNAME if assigned_host else None
-                u.proxy_password = PROXY_PASSWORD if assigned_host else None
-            session.add(u)
+            all_reactivated_ids.extend(await reactivate_user_after_renewal(session, u, enqueue_update=False))
         await session.commit()
+        await publish_worker_wake(all_reactivated_ids)
         logger.info(f"==> [ADMIN] Admin {admin_user.email} approved all {count} pending users for 3 days trial")
         return {"status": "success", "message": f"تمت الموافقة وتفعيل 3 أيام تجريبية لجميع الطلبات ({count} مشترك) بنجاح!"}
 
@@ -5539,12 +5608,13 @@ async def admin_emergency_stop(target_user_id: int, admin_user: User = Depends(c
         )).scalars().all()
 
         cancelled = 0
+        acc_ids: list[int] = []
         if accounts:
             acc_ids = [acc.id for acc in accounts]
             stmt = update(WebCampaignTask).where(
                 WebCampaignTask.telegram_account_id.in_(acc_ids),
-                WebCampaignTask.status.in_(["pending", "processing"])
-            ).values(status="cancelled", result_summary="تم الإلغاء فورياً بأمر طارئ من المشرف")
+                WebCampaignTask.status.in_(["pending", "processing", "active", "failed"])
+            ).values(status="cancelled", result_summary="تم الإلغاء والتنظيف بأمر إيقاف من المشرف")
             res = await session.execute(stmt)
             cancelled = res.rowcount
 
@@ -5553,14 +5623,20 @@ async def admin_emergency_stop(target_user_id: int, admin_user: User = Depends(c
                 session.add(acc)
 
             await session.commit()
+            await publish_worker_wake(acc_ids, command="cancel_jobs")
 
-        return {"status": "success", "cancelled_tasks": cancelled, "message": f"تم الإيقاف الطارئ بنجاح وإلغاء {cancelled} مهمة معلقة."}
+        return {"status": "success", "cancelled_tasks": cancelled, "message": f"تم الإيقاف الطارئ بنجاح وتنظيف {cancelled} مهمة."}
 
 class QuickGiftReq(BaseModel):
     gift_type: str # days_3, days_7, days_30, credits_100, credits_500, credits_1000
 
 @app.post("/admin/users/{target_user_id}/actions/quick-gift")
-async def admin_quick_gift(target_user_id: int, req: QuickGiftReq, admin_user: User = Depends(check_admin_user)):
+async def admin_quick_gift(
+    target_user_id: int,
+    req: QuickGiftReq,
+    background_tasks: BackgroundTasks,
+    admin_user: User = Depends(check_admin_user),
+):
     async with AsyncSessionLocal() as session:
         user = (await session.execute(select(User).where(User.id == target_user_id))).scalar_one_or_none()
         if not user:
@@ -5576,18 +5652,22 @@ async def admin_quick_gift(target_user_id: int, req: QuickGiftReq, admin_user: U
             base_date = sub_end
 
         gift_desc = ""
+        is_time_gift = False
         if req.gift_type == "days_3":
             user.subscription_end = base_date + timedelta(days=3)
             user.subscription_status = "active"
             gift_desc = "إضافة 3 أيام اشتراك مجانية 🎁"
+            is_time_gift = True
         elif req.gift_type == "days_7":
             user.subscription_end = base_date + timedelta(days=7)
             user.subscription_status = "active"
             gift_desc = "إضافة 7 أيام اشتراك مجانية 🎁"
+            is_time_gift = True
         elif req.gift_type == "days_30":
             user.subscription_end = base_date + timedelta(days=30)
             user.subscription_status = "active"
             gift_desc = "إضافة 30 يوماً (شهر كامل) 👑"
+            is_time_gift = True
         elif req.gift_type == "credits_100":
             user.credits += 100
             gift_desc = "إضافة 100 كريديت رصيد رسائل ⚡"
@@ -5600,9 +5680,25 @@ async def admin_quick_gift(target_user_id: int, req: QuickGiftReq, admin_user: U
         else:
             raise HTTPException(status_code=400, detail="نوع الهدية غير معروف")
 
-        session.add(user)
+        reactivated_ids: list[int] = []
+        if is_time_gift:
+            reactivated_ids = await reactivate_user_after_renewal(session, user)
+        else:
+            session.add(user)
+
         await session.commit()
-        return {"status": "success", "message": f"تم بنجاح: {gift_desc}", "new_credits": user.credits, "new_end": user.subscription_end.strftime("%Y-%m-%d")}
+        if reactivated_ids:
+            await publish_worker_wake(reactivated_ids)
+        if is_time_gift:
+            plan_label = OFFICIAL_PLANS.get(user.subscription_plan, {}).get("label", user.subscription_plan or "هدية اشتراك")
+            background_tasks.add_task(send_renewal_alert_task, user.id, plan_label, user.subscription_end.strftime("%Y-%m-%d %H:%M:%S"))
+        return {
+            "status": "success",
+            "message": f"تم بنجاح: {gift_desc}",
+            "new_credits": user.credits,
+            "new_end": user.subscription_end.strftime("%Y-%m-%d"),
+            "subscription_status": user.subscription_status,
+        }
 
 class SendNoticeReq(BaseModel):
     title: str
@@ -6231,6 +6327,7 @@ async def admin_troubleshoot_ping(admin_user: User = Depends(check_admin_user)):
 
     db_ok = False
     db_ms = 0.0
+    userbot_stats = {"active": 0, "paused": 0, "stopped": 0, "error": 0, "banned": 0, "total": 0}
     t0 = time.perf_counter()
     try:
         async with AsyncSessionLocal() as session:
@@ -6238,6 +6335,13 @@ async def admin_troubleshoot_ping(admin_user: User = Depends(check_admin_user)):
             await session.execute(text("SELECT 1"))
             db_ms = round((time.perf_counter() - t0) * 1000, 2)
             db_ok = True
+            counts_rows = (
+                await session.execute(select(TelegramAccount.status, func.count(TelegramAccount.id)).group_by(TelegramAccount.status))
+            ).all()
+            for st_name, st_cnt in counts_rows:
+                key = st_name if st_name in userbot_stats else "stopped"
+                userbot_stats[key] += int(st_cnt or 0)
+                userbot_stats["total"] += int(st_cnt or 0)
     except Exception as e:
         logger.error(f"Troubleshoot DB Ping Failed: {e}")
         db_ms = round((time.perf_counter() - t0) * 1000, 2)
@@ -6268,6 +6372,7 @@ async def admin_troubleshoot_ping(admin_user: User = Depends(check_admin_user)):
             "healthy": redis_ok,
             "latency_ms": redis_ms
         },
+        "userbots": userbot_stats,
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
@@ -6303,23 +6408,40 @@ async def admin_troubleshoot_clear_cache(admin_user: User = Depends(check_admin_
 async def admin_troubleshoot_resync_bots(admin_user: User = Depends(check_admin_user)):
     try:
         async with AsyncSessionLocal() as session:
-            stmt = select(TelegramAccount)
-            accounts = (await session.execute(stmt)).scalars().all()
+            now = datetime.now(timezone.utc)
+            stmt = select(TelegramAccount, User).join(User, TelegramAccount.user_id == User.id)
+            rows = (await session.execute(stmt)).all()
 
             resynced = 0
-            for acc in accounts:
-                if acc.status not in ["active", "paused", "stopped", "error", "banned"]:
+            woken_ids: list[int] = []
+            for acc, owner in rows:
+                sub_end = owner.subscription_end
+                if sub_end and sub_end.tzinfo is None:
+                    sub_end = sub_end.replace(tzinfo=timezone.utc)
+                is_owner_active = owner.subscription_status == "active" and sub_end is not None and sub_end > now
+                has_session = bool((getattr(acc, "string_session", None) or "").strip())
+
+                if is_owner_active and has_session and acc.status in ["stopped", "paused", "error", "inactive", "unauthorized"]:
+                    acc.status = "active"
+                    acc.needs_reboot = True
+                    resynced += 1
+                    woken_ids.append(acc.id)
+                    session.add(acc)
+                elif acc.status not in ["active", "paused", "stopped", "error", "banned"]:
                     acc.status = "stopped"
                     resynced += 1
                     session.add(acc)
+
             if resynced > 0:
                 await session.commit()
+            if woken_ids:
+                await publish_worker_wake(woken_ids)
 
             return {
                 "status": "success",
-                "total_accounts": len(accounts),
+                "total_accounts": len(rows),
                 "resynced": resynced,
-                "message": f"تمت مراجعة ومزامنة {len(accounts)} محرك تيليجرام بنجاح."
+                "message": f"تمت مراجعة ومزامنة {len(rows)} محرك تيليجرام وتنشيط {len(woken_ids)} محرك بنجاح."
             }
     except Exception as e:
         logger.error(f"Failed to resync bots: {e}")

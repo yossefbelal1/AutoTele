@@ -2072,6 +2072,33 @@ function renderFilteredAdminUsers() {
   });
 }
 
+function ensureSelectOption(selectEl, value, fallbackLabel) {
+  if (!selectEl || !value) return;
+  const exists = Array.from(selectEl.options).some(o => o.value === value);
+  if (!exists) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = fallbackLabel || value;
+    selectEl.appendChild(opt);
+  }
+}
+
+function syncEditModalStatusWithEndDate(showNotice = false) {
+  const dateInput = document.getElementById("edit-user-end-date");
+  const statusSelect = document.getElementById("edit-user-status");
+  if (!dateInput || !statusSelect || !dateInput.value) return;
+  const parts = dateInput.value.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return;
+  const pickedEnd = new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59);
+  const now = new Date();
+  if (pickedEnd > now && (statusSelect.value === "expired" || statusSelect.value === "pending_approval")) {
+    statusSelect.value = "active";
+    if (showNotice) {
+      showToast("✅ تم تحويل حالة الاشتراك تلقائياً إلى (نشط - active) لأن التاريخ المختار مستقبلي.", "info", 2800);
+    }
+  }
+}
+
 function openAdminEditModal(userOrId) {
   let user = userOrId;
   if (typeof userOrId === "number" || typeof userOrId === "string") {
@@ -2085,13 +2112,27 @@ function openAdminEditModal(userOrId) {
   if (nameInput) nameInput.value = user.full_name || '';
   const phoneInput = document.getElementById("edit-user-phone");
   if (phoneInput) phoneInput.value = (user.phones && user.phones.length > 0) ? user.phones.join(', ') : 'لا يوجد رقم مربوط';
-  document.getElementById("edit-user-plan").value = user.subscription_plan;
-  document.getElementById("edit-user-status").value = user.subscription_status;
-  
-  if (user.subscription_end) {
-    document.getElementById("edit-user-end-date").value = user.subscription_end.split(" ")[0];
-  } else {
-    document.getElementById("edit-user-end-date").value = "";
+
+  const planSelect = document.getElementById("edit-user-plan");
+  ensureSelectOption(planSelect, user.subscription_plan);
+  planSelect.value = user.subscription_plan || "trial";
+
+  const statusSelect = document.getElementById("edit-user-status");
+  ensureSelectOption(statusSelect, user.subscription_status);
+  statusSelect.value = user.subscription_status || "expired";
+
+  const endDateEl = document.getElementById("edit-user-end-date");
+  if (endDateEl) {
+    endDateEl.value = user.subscription_end ? user.subscription_end.split(" ")[0] : "";
+    if (!endDateEl.dataset.boundAutoStatus) {
+      endDateEl.dataset.boundAutoStatus = "1";
+      endDateEl.addEventListener("change", () => syncEditModalStatusWithEndDate(true));
+    }
+  }
+  const modalEl = document.getElementById("admin-edit-modal");
+  if (modalEl) {
+    modalEl.dataset.origStatus = user.subscription_status || "";
+    modalEl.dataset.origEndDate = endDateEl ? endDateEl.value : "";
   }
   
   document.getElementById("edit-user-is-admin").checked = user.is_admin || false;
@@ -2184,8 +2225,33 @@ async function handleAdminEditSave(e) {
   const nameInput = document.getElementById("edit-user-fullname");
   const fullName = nameInput ? nameInput.value.trim() : null;
   const plan = document.getElementById("edit-user-plan").value;
-  const status = document.getElementById("edit-user-status").value;
-  const endDate = document.getElementById("edit-user-end-date").value;
+  const endDateEl = document.getElementById("edit-user-end-date");
+  const endDate = endDateEl ? endDateEl.value : "";
+  const statusSelect = document.getElementById("edit-user-status");
+  const modalEl = document.getElementById("admin-edit-modal");
+  const origStatus = modalEl?.dataset?.origStatus || "";
+  const origEndDate = modalEl?.dataset?.origEndDate || "";
+
+  if (endDate && statusSelect && (statusSelect.value === "expired" || statusSelect.value === "pending_approval")) {
+    const parts = endDate.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      const pickedEnd = new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59);
+      if (pickedEnd > new Date() && (origStatus !== "active" || endDate !== origEndDate)) {
+        statusSelect.value = "active";
+      }
+    }
+  }
+  const status = statusSelect ? statusSelect.value : "active";
+  if (status === "active" && endDate) {
+    const parts = endDate.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      const pickedEnd = new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59);
+      if (pickedEnd <= new Date()) {
+        showToast("تاريخ الانتهاء في الماضي! اضغط (+ أسبوعين) أو (+ شهر كامل) لتجديد الاشتراك أولاً.", "warning", 4000);
+        return;
+      }
+    }
+  }
   const isAdmin = document.getElementById("edit-user-is-admin").checked;
 
   const proxyHost = document.getElementById("edit-user-proxy-host").value.trim();
@@ -2222,6 +2288,7 @@ async function handleAdminEditSave(e) {
       showToast(res.message || "تم تعديل بيانات المستخدم بنجاح!", "success");
       closeAdminEditModal();
       loadAdminUsers();
+      if (typeof loadAdminStats === "function") loadAdminStats();
     }
   } catch (error) {
     console.error("Failed to save user admin changes:", error);
@@ -2615,6 +2682,10 @@ window.openUserDiagnosticsModal = async function(userId) {
           actionBtn = `<button type="button" class="btn-problem-solve" onclick="triggerHealingAction('resync-channels')">مزامنة الآن 🔄</button>`;
         } else if (issue.fix_action === "reset_limits") {
           actionBtn = `<button type="button" class="btn-problem-solve" onclick="triggerHealingAction('reset-limits')">فك الحظر 🔓</button>`;
+        } else if (issue.fix_action === "reboot") {
+          actionBtn = `<button type="button" class="btn-problem-solve" onclick="triggerHealingAction('reboot')">إعادة التشغيل 🔄</button>`;
+        } else if (issue.fix_action === "emergency_stop") {
+          actionBtn = `<button type="button" class="btn-problem-solve" onclick="triggerHealingAction('emergency-stop')">تنظيف وإيقاف 🛑</button>`;
         } else if (issue.fix_action === "gift_days") {
           actionBtn = `<button type="button" class="btn-problem-solve" onclick="toggleQuickGiftPanel()">تمديد الاشتراك 🎁</button>`;
         } else if (issue.fix_action === "impersonate") {
@@ -3934,6 +4005,11 @@ window.runSystemDiagnostics = async function() {
       redisResult.style.color = data.redis.healthy ? '#27c93f' : '#e11d48';
     }
 
+    if (botsResult && data.userbots) {
+      botsResult.textContent = `${data.userbots.active || 0} نشط / ${data.userbots.total || 0} إجمالي`;
+      botsResult.style.color = (data.userbots.active || 0) > 0 ? '#10b981' : '#38bdf8';
+    }
+
     if (latencyBadge) {
       latencyBadge.textContent = `${data.db.latency_ms} ms`;
       latencyBadge.style.color = data.overall_healthy ? '#10b981' : '#f43f5e';
@@ -4469,11 +4545,15 @@ window.quickSetSubscription = function(days, plan) {
   const planSelect = document.getElementById("edit-user-plan");
   const statusSelect = document.getElementById("edit-user-status");
 
-  let baseDate = new Date();
+  const now = new Date();
+  let baseDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (dateInput && dateInput.value) {
-    const existing = new Date(dateInput.value);
-    if (!isNaN(existing.getTime()) && existing > baseDate) {
-      baseDate = existing;
+    const parts = dateInput.value.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      const existing = new Date(parts[0], parts[1] - 1, parts[2]);
+      if (!isNaN(existing.getTime()) && existing > baseDate && statusSelect && statusSelect.value === "active") {
+        baseDate = existing;
+      }
     }
   }
   baseDate.setDate(baseDate.getDate() + days);
@@ -4484,20 +4564,45 @@ window.quickSetSubscription = function(days, plan) {
     dateInput.value = `${yyyy}-${mm}-${dd}`;
   }
   if (planSelect) {
-    let opt = Array.from(planSelect.options).find(o => o.value === plan);
-    if (!opt) {
-      const newOpt = document.createElement("option");
-      newOpt.value = plan;
-      newOpt.textContent = plan === 'biweekly' ? 'أسبوعين - 20$ (biweekly)' : 'اشتراك شهري - 40$ (monthly)';
-      planSelect.appendChild(newOpt);
-    }
+    ensureSelectOption(planSelect, plan, plan === 'biweekly' ? 'أسبوعين - 20$ (biweekly)' : 'اشتراك شهري - 40$ (monthly)');
     planSelect.value = plan;
   }
   if (statusSelect) {
     statusSelect.value = "active";
   }
   const label = plan === 'biweekly' ? 'أسبوعين ($20)' : 'شهر كامل ($40)';
-  showToast(`⚡ تم ضبط الباقة (${label}) حتى تاريخ ${yyyy}-${mm}-${dd}. اضغط حفظ لتأكيد التعديل.`, "success");
+  showToast(`⚡ تم ضبط الباقة (${label}) والحالة (نشط) حتى ${yyyy}-${mm}-${dd}. اضغط حفظ لتأكيد التعديل.`, "success");
+};
+
+window.quickExtendUserDirect = async function(plan) {
+  const userId = document.getElementById("edit-user-id")?.value;
+  if (!userId) return;
+  const btnId = plan === "biweekly" ? "btn-direct-renew-biweekly" : "btn-direct-renew-monthly";
+  const btn = document.getElementById(btnId);
+  const origHtml = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ جاري التجديد...";
+  }
+  try {
+    const res = await adminApiRequest(`/admin/users/${userId}/quick-extend`, {
+      method: "POST",
+      body: JSON.stringify({ plan })
+    });
+    if (res.status === "success") {
+      showToast(res.message || "تم تجديد اشتراك العميل وتنشيط المحرك بنجاح ✅", "success", 4000);
+      closeAdminEditModal();
+      loadAdminUsers();
+      if (typeof loadAdminStats === "function") loadAdminStats();
+    }
+  } catch (err) {
+    console.error("Direct quick extend error:", err);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
 };
 
 // ==========================================

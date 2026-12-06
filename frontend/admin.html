@@ -844,6 +844,10 @@
                 <span>ينشرون حالياً 🟢</span>
                 <span class="chip-count" id="triage-count-running">0</span>
               </button>
+              <button type="button" class="triage-chip" data-filter="unlinked" onclick="setAdminUserFilter('unlinked')" style="border-color: rgba(148, 163, 184, 0.35); color: #cbd5e1;">
+                <span>غير مربوطين ⚪</span>
+                <span class="chip-count" id="triage-count-unlinked">0</span>
+              </button>
             </div>
 
             <!-- Desktop View: Card-Block Grid (Default) & Separated Table Rows -->
@@ -1465,6 +1469,8 @@
             <select id="edit-user-status" required>
               <option value="active">نشط (active)</option>
               <option value="expired">منتهي (expired)</option>
+              <option value="pending_approval">بانتظار الموافقة (pending_approval)</option>
+              <option value="banned">محظور (banned)</option>
             </select>
           </div>
 
@@ -1477,6 +1483,14 @@
               </button>
               <button type="button" class="btn btn-sm" onclick="quickSetSubscription(30, 'monthly')" style="flex: 1; padding: 7px 10px; font-size: 12px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 6px; cursor: pointer; font-weight: 700;">
                 🚀 + شهر كامل (40$)
+              </button>
+            </div>
+            <div style="display: flex; gap: 8px; margin-top: 6px;">
+              <button type="button" id="btn-direct-renew-biweekly" class="btn btn-sm" onclick="quickExtendUserDirect('biweekly')" style="flex: 1; padding: 6px 10px; font-size: 11.5px; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 6px; cursor: pointer; font-weight: 700;">
+                ✅ تجديد وحفظ فوري (+14 يوم)
+              </button>
+              <button type="button" id="btn-direct-renew-monthly" class="btn btn-sm" onclick="quickExtendUserDirect('monthly')" style="flex: 1; padding: 6px 10px; font-size: 11.5px; background: rgba(34, 197, 94, 0.12); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); border-radius: 6px; cursor: pointer; font-weight: 700;">
+                💎 تجديد وحفظ فوري (+30 يوم)
               </button>
             </div>
           </div>
@@ -1866,6 +1880,6 @@
     </div>
   </div>
 
-  <script src="/admin.js?v=7.0.0"></script>
+  <script src="/admin.js?v=7.0.1"></script>
 </body>
 </html>

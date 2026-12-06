@@ -945,17 +945,24 @@ async function syncDashboardData() {
       populateCampaignTemplatePicker();
     }
 
+    const isSubActive = response.status === "Active";
     if (botDisplay) {
-      if (botStatus === "active") {
+      if (!isSubActive && currentTelegramAccountId) {
+        botDisplay.textContent = "محفوظ (متوقف لانتهاء الاشتراك) / Saved";
+        botDisplay.style.color = "#f59e0b";
+      } else if (botStatus === "active" && !response.needs_reboot) {
         botDisplay.textContent = "يعمل بنشاط / Running";
         botDisplay.style.color = "#10b981";
+      } else if (isSubActive && currentTelegramAccountId && (response.needs_reboot || botStatus === "stopped" || botStatus === "paused" || botStatus === "inactive" || botStatus === "error")) {
+        botDisplay.textContent = "جاري التشغيل التلقائي... / Starting";
+        botDisplay.style.color = "#38bdf8";
       } else if (botStatus === "banned") {
         botDisplay.textContent = "حظر أمني / Banned";
         botDisplay.style.color = "#f43f5e";
       } else if (botStatus === "error") {
         botDisplay.textContent = "خطأ بالنظام / System Error";
         botDisplay.style.color = "#f59e0b";
-      } else if (botStatus === "inactive") {
+      } else if (botStatus === "inactive" || botStatus === "stopped" || botStatus === "paused") {
         botDisplay.textContent = "متوقف مؤقتاً / Inactive";
         botDisplay.style.color = "#708499";
       } else {
@@ -965,7 +972,14 @@ async function syncDashboardData() {
     }
 
     // Sync Desktop/Mobile Header Engine Status Pill
-    const engineState = botStatus === "active" ? "connected" : (botStatus === "inactive" ? "recovering" : (botStatus ? "needs_attention" : "idle"));
+    const isRecoveringEngine = isSubActive && currentTelegramAccountId && (response.needs_reboot || ["stopped", "paused", "inactive", "error"].includes(botStatus));
+    const engineState = (botStatus === "active" && !response.needs_reboot)
+      ? "connected"
+      : (!isSubActive && currentTelegramAccountId)
+        ? "idle"
+        : isRecoveringEngine
+          ? "recovering"
+          : (botStatus ? "needs_attention" : "idle");
     updateHeaderEngineStatusPill({ state_badge: engineState, status: botStatus });
 
     // Sync Onboarding Checklist (Compact - Auto hides on 5/5 completion)
@@ -979,12 +993,25 @@ async function syncDashboardData() {
     const submitBtn = document.getElementById("btn-submit-web-campaign");
 
     if (currentTelegramAccountId) {
-      if (response.needs_reboot) {
-        if (accountStatusDot) accountStatusDot.style.backgroundColor = "#eab308"; // yellow
-        if (campaignAccountName) campaignAccountName.innerHTML = `يحتاج إعادة تشغيل ⚠️`;
+      if (!isSubActive) {
+        if (accountStatusDot) accountStatusDot.style.backgroundColor = "#f59e0b"; // amber
+        if (campaignAccountName) campaignAccountName.textContent = `حسابك محفوظ — بانتظار تجديد الاشتراك`;
         if (submitBtn) {
           submitBtn.disabled = true;
-          submitBtn.textContent = "⚠️ عطل: المحرك يحتاج لإعادة تشغيل";
+          submitBtn.textContent = "🔒 الاشتراك منتهي — جدد لتفعيل النشر";
+        }
+      } else if (response.needs_reboot || ["stopped", "paused", "inactive", "error"].includes(botStatus)) {
+        if (accountStatusDot) accountStatusDot.style.backgroundColor = "#38bdf8"; // sky blue recovering
+        if (campaignAccountName) campaignAccountName.textContent = `جاري تشغيل واستعادة المحرك تلقائياً... ⏳`;
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "⏳ جاري تشغيل المحرك تلقائياً...";
+        }
+        if (!window._autoEngineWakeTimer) {
+          window._autoEngineWakeTimer = setTimeout(() => {
+            window._autoEngineWakeTimer = null;
+            if (typeof loadSubscriptionData === "function") loadSubscriptionData();
+          }, 6000);
         }
       } else if (botStatus === "active") {
         if (accountStatusDot) accountStatusDot.style.backgroundColor = "#10b981"; // green
@@ -995,10 +1022,10 @@ async function syncDashboardData() {
         }
       } else {
         if (accountStatusDot) accountStatusDot.style.backgroundColor = "#ef4444"; // red
-        if (campaignAccountName) campaignAccountName.textContent = `متوقف أو يحتاج تدخلاً`;
+        if (campaignAccountName) campaignAccountName.textContent = `يحتاج مراجعة الجلسة`;
         if (submitBtn) {
           submitBtn.disabled = true;
-          submitBtn.textContent = "⚠️ عطل: المحرك غير نشط";
+          submitBtn.textContent = "⚠️ الجلسة تحتاج مراجعة";
         }
       }
 
