@@ -1,0 +1,49 @@
+/* Design tokens derived from GetDesign (raycast / linear.app / framer) + AutoTele RTL architecture. */
+:root {
+  /* Core Surfaces */
+  --color-canvas: #07080a;
+  --color-surface: #0d0e11;
+  --color-surface-elevated: #121418;
+  --color-surface-card: #171a20;
+
+  /* Hairline Borders */
+  --color-hairline: #22252a;
+  --color-hairline-soft: rgba(255, 255, 255, 0.08);
+  --color-hairline-strong: rgba(255, 255, 255, 0.16);
+
+  /* Text Hierarchy */
+  --color-ink: #f4f4f6;
+  --color-body: #b8bcc6;
+  --color-mute: #7e8490;
+  --color-ash: #525763;
+
+  /* Brand & Actions */
+  --color-primary: #ffffff;
+  --color-primary-pressed: #e4e4e7;
+  --color-on-primary: #07080a;
+  --color-accent-blue: #57c1ff;
+  --color-accent-blue-soft: rgba(87, 193, 255, 0.14);
+  --color-accent-cobalt: #2481cc;
+
+  /* Semantic Statuses */
+  --color-accent-green: #34d399;
+  --color-accent-green-soft: rgba(52, 211, 153, 0.14);
+  --color-accent-yellow: #fbbf24;
+  --color-accent-yellow-soft: rgba(251, 191, 36, 0.14);
+  --color-accent-red: #fb7185;
+  --color-accent-red-soft: rgba(251, 113, 133, 0.14);
+
+  /* Typography */
+  --font-display: 'Cairo', 'IBM Plex Sans Arabic', 'Tajawal', system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans Arabic', 'Cairo', 'Tajawal', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Radius & Rhythm */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-xxl: 24px;
+  --radius-pill: 9999px;
+}

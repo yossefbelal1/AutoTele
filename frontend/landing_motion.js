@@ -1,775 +1,1837 @@
-// =========================================================
-// AutoTele Landing Page v4.0 — 3D Pricing + Video BG + Bigger Logo
-// =========================================================
-
 const { useState, useEffect, useRef } = React;
 
-const MotionObj = window.Motion || window.framerMotion || {};
-const motion = MotionObj.motion || {
-  div: (p) => <div {...p} />, h1: (p) => <h1 {...p} />,
-  h2: (p) => <h2 {...p} />, p: (p) => <p {...p} />,
-  button: (p) => <button {...p} />, span: (p) => <span {...p} />,
-  section: (p) => <section {...p} />,
+/* -------------------------------------------------------------------------- */
+/* Monochrome Vector Icons (1.5px stroke, zero emojis)                        */
+/* -------------------------------------------------------------------------- */
+const Icon = ({ children, className = 'w-5 h-5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    {children}
+  </svg>
+);
+
+const Icons = {
+  ArrowRight: ({ className = 'w-4 h-4' }) => (
+    <Icon className={className}>
+      <path d="M5 12h14" />
+      <path d="m12 5 7 7-7 7" />
+    </Icon>
+  ),
+  ArrowLeft: ({ className = 'w-4 h-4' }) => (
+    <Icon className={className}>
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </Icon>
+  ),
+  Check: ({ className = 'w-4 h-4' }) => (
+    <Icon className={className}>
+      <path d="M20 6 9 17l-5-5" />
+    </Icon>
+  ),
+  Plus: ({ className = 'w-4 h-4' }) => (
+    <Icon className={className}>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </Icon>
+  ),
+  Globe: ({ className = 'w-4 h-4' }) => (
+    <Icon className={className}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+      <path d="M2 12h20" />
+    </Icon>
+  ),
+  Play: ({ className = 'w-4 h-4' }) => (
+    <Icon className={className}>
+      <polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none" />
+    </Icon>
+  ),
+  Layers: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <path d="m12 2 10 5.5-10 5.5L2 7.5 12 2Z" />
+      <path d="m2 12.5 10 5.5 10-5.5" />
+      <path d="m2 17.5 10 5.5 10-5.5" />
+    </Icon>
+  ),
+  Trash: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <path d="M3 6h18" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+    </Icon>
+  ),
+  Shield: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+      <path d="m9 12 2 2 4-4" />
+    </Icon>
+  ),
+  Terminal: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <polyline points="4 17 10 11 4 5" />
+      <line x1="12" y1="19" x2="20" y2="19" />
+    </Icon>
+  ),
+  FolderSync: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+      <path d="m9 13 3-3 3 3" />
+    </Icon>
+  ),
+  Clock: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </Icon>
+  ),
+  Lock: ({ className = 'w-4 h-4' }) => (
+    <Icon className={className}>
+      <rect width="18" height="11" x="3" y="11" rx="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    </Icon>
+  ),
+  Close: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </Icon>
+  ),
+  Menu: ({ className = 'w-5 h-5' }) => (
+    <Icon className={className}>
+      <line x1="4" y1="7" x2="20" y2="7" />
+      <line x1="4" y1="12" x2="20" y2="12" />
+      <line x1="4" y1="17" x2="20" y2="17" />
+    </Icon>
+  ),
 };
-const AnimatePresence = MotionObj.AnimatePresence || (({ children }) => children);
 
-// ── Particles ─────────────────────────────────────────
-function ParticleBg() {
-  const pts = Array.from({ length: 20 }, (_, i) => ({
-    id: i, x: Math.random() * 100, y: Math.random() * 100,
-    size: Math.random() * 3 + 1, dur: Math.random() * 9 + 6, delay: Math.random() * 5,
-  }));
-  return (
-    <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: 0 }}>
-      {pts.map(p => (
-        <motion.div key={p.id}
-          style={{ position: 'absolute', left: `${p.x}%`, top: `${p.y}%`, width: p.size, height: p.size, borderRadius: '50%', background: 'rgba(0,180,255,0.55)', boxShadow: '0 0 6px rgba(0,180,255,0.5)' }}
-          animate={{ y: [0, -28, 0], opacity: [0.15, 0.7, 0.15] }}
-          transition={{ duration: p.dur, delay: p.delay, repeat: Infinity, ease: 'easeInOut' }}
-        />
-      ))}
-    </div>
-  );
-}
-
-// ── Hero Graphic ──────────────────────────────────────
-function HeroGraphic() {
-  return (
-    <div style={{ position: 'relative', width: '100%', maxWidth: 440, margin: '0 auto' }}>
-      <motion.div animate={{ scale: [1, 1.07, 1], opacity: [0.22, 0.52, 0.22] }} transition={{ duration: 4, repeat: Infinity }}
-        style={{ position: 'absolute', inset: -40, borderRadius: '50%', background: 'radial-gradient(circle, rgba(0,90,255,0.22) 0%, transparent 70%)', pointerEvents: 'none' }} />
-      <motion.div animate={{ y: [-8, 8, -8] }} transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
-        style={{ background: 'linear-gradient(135deg,#091840,#0d2680,#091840)', border: '1.5px solid rgba(0,140,255,0.45)', borderRadius: 24, padding: '36px 28px', boxShadow: '0 0 60px rgba(0,100,255,0.22),inset 0 0 40px rgba(0,80,255,0.06)', position: 'relative', overflow: 'hidden' }}>
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 1, background: 'linear-gradient(90deg,transparent,rgba(0,180,255,0.65),transparent)' }} />
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 24 }}>
-          <motion.div animate={{ boxShadow: ['0 0 20px rgba(0,150,255,0.4)', '0 0 55px rgba(0,150,255,0.9)', '0 0 20px rgba(0,150,255,0.4)'] }} transition={{ duration: 2.5, repeat: Infinity }}
-            style={{ width: 90, height: 90, borderRadius: '50%', background: 'radial-gradient(circle,rgba(0,80,220,0.9) 0%,rgba(0,22,85,0.9) 100%)', border: '2px solid rgba(0,180,255,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <img src="logo.png" alt="AutoTele" style={{ width: 56, height: 56, objectFit: 'contain', filter: 'drop-shadow(0 0 14px rgba(0,230,255,1)) brightness(1.5)' }} />
-          </motion.div>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-          {[
-            { label: 'SYSTEM', value: 'CONNECTED', color: '#00ff88' },
-            { label: 'CHANNELS', value: '+1,200 ACTIVE', color: '#00c8ff' },
-            { label: 'WAVE ENGINE', value: 'RUNNING 24/7', color: '#00c8ff' },
-            { label: 'ADS POSTED', value: '+5,000,000', color: '#a78bfa' },
-            { label: 'UPTIME', value: '99.9%', color: '#fbbf24' },
-          ].map((r, i) => (
-            <motion.div key={r.label} initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.1 }}
-              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,60,180,0.15)', border: '1px solid rgba(0,140,255,0.14)', borderRadius: 8, padding: '7px 13px' }}>
-              <span style={{ fontFamily: 'monospace', fontSize: 9, color: 'rgba(180,210,255,0.65)', letterSpacing: 2 }}>{r.label}</span>
-              <span style={{ fontFamily: 'monospace', fontSize: 11, fontWeight: 700, color: r.color, letterSpacing: 1 }}>{r.value}</span>
-            </motion.div>
-          ))}
-        </div>
-      </motion.div>
-      <motion.div animate={{ y: [-5, 5, -5] }} transition={{ duration: 3, repeat: Infinity, delay: 0.5 }}
-        style={{ position: 'absolute', top: -18, right: -18, background: 'linear-gradient(135deg,#1a2e80,#0d1f5c)', border: '1px solid rgba(0,180,255,0.42)', borderRadius: 14, padding: '9px 14px', boxShadow: '0 0 20px rgba(0,120,255,0.32)', fontSize: 11, color: '#fff', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
-        <span style={{ color: '#00ff88', fontSize: 14 }}>●</span>
-        <div><div style={{ fontSize: 8, color: 'rgba(180,210,255,0.6)', marginBottom: 1 }}>BOT STATUS</div><div>LIVE & ACTIVE</div></div>
-      </motion.div>
-      <motion.div animate={{ y: [5, -5, 5] }} transition={{ duration: 3.5, repeat: Infinity, delay: 1 }}
-        style={{ position: 'absolute', bottom: -14, left: -18, background: 'linear-gradient(135deg,#1a2e80,#0d1f5c)', border: '1px solid rgba(0,180,255,0.42)', borderRadius: 14, padding: '9px 14px', boxShadow: '0 0 20px rgba(0,120,255,0.32)', fontSize: 11, color: '#fff', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
-        <span style={{ fontSize: 16 }}>🧹</span>
-        <div><div style={{ fontSize: 8, color: 'rgba(180,210,255,0.6)', marginBottom: 1 }}>AUTO CLEAN</div><div>ENABLED</div></div>
-      </motion.div>
-    </div>
-  );
-}
-
-// ── Feature Card ──────────────────────────────────────
-function FeatureCard({ icon, title, desc, delay }) {
-  const [hov, setHov] = useState(false);
-  return (
-    <motion.div initial={{ opacity: 0, y: 28 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay, duration: 0.5 }}
-      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
-      style={{ background: hov ? 'linear-gradient(135deg,rgba(0,60,200,0.35),rgba(0,25,90,0.35))' : 'linear-gradient(135deg,rgba(0,25,90,0.5),rgba(4,12,44,0.5))', border: hov ? '1px solid rgba(0,180,255,0.5)' : '1px solid rgba(0,100,200,0.22)', borderRadius: 16, padding: '26px 22px', transition: 'all 0.3s', boxShadow: hov ? '0 0 28px rgba(0,100,255,0.18)' : 'none', display: 'flex', flexDirection: 'column', gap: 13 }}>
-      <div style={{ width: 52, height: 52, borderRadius: 13, background: 'linear-gradient(135deg,rgba(0,80,220,0.4),rgba(0,40,140,0.4))', border: '1px solid rgba(0,150,255,0.32)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>{icon}</div>
-      <h3 style={{ color: '#fff', fontSize: 15, fontWeight: 700, margin: 0, lineHeight: 1.4 }}>{title}</h3>
-      <p style={{ color: 'rgba(160,200,255,0.72)', fontSize: 13, margin: 0, lineHeight: 1.7 }}>{desc}</p>
-    </motion.div>
-  );
-}
-
-// ── Stat Card ─────────────────────────────────────────
-function StatCard({ value, label, icon }) {
-  return (
-    <div style={{ background: 'linear-gradient(135deg,rgba(0,40,140,0.6),rgba(0,18,65,0.6))', border: '1px solid rgba(0,150,255,0.28)', borderRadius: 16, padding: '22px 18px', textAlign: 'center', boxShadow: '0 0 22px rgba(0,100,255,0.1)' }}>
-      <div style={{ fontSize: 26, marginBottom: 7 }}>{icon}</div>
-      <div style={{ fontSize: 30, fontWeight: 900, fontFamily: 'monospace', background: 'linear-gradient(135deg,#00c8ff,#0066ff)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>{value}</div>
-      <div style={{ color: 'rgba(160,200,255,0.7)', fontSize: 11, marginTop: 5, letterSpacing: 1 }}>{label}</div>
-    </div>
-  );
-}
-
-// ──────────────────────────────────────────────────────
-// 3D PRICING CAROUSEL
-// ──────────────────────────────────────────────────────
-const PLANS = [
-  {
-    id: 'trial',
-    badge: 'تجربة مجانية', badgeColor: '#22c55e',
-    name: 'تجربة مجانية', price: '$0', original: null, period: '/ يومين', saving: null,
-    features: ['تشغيل 24 ساعة دون انقطاع', 'نشر تلقائي بضغطة زر واحدة', 'تحديد وقت بقاء الإعلان وحذفه', 'دعم فني وتوجيه مجاني'],
-    isPrimary: false, btnText: 'ابدأ التجربة المجانية',
+/* -------------------------------------------------------------------------- */
+/* Bilingual Copy Dictionary (Arabic RTL + English LTR)                       */
+/* -------------------------------------------------------------------------- */
+const COPY = {
+  ar: {
+    pageTitle: 'AutoTele | البنية السحابية الذكية لأتمتة قنوات تليجرام',
+    nav: {
+      about: 'عن المنصة',
+      oldWay: 'المشكلة',
+      stack: 'البنية',
+      workflows: 'الأوامر',
+      pricing: 'الباقات',
+      faq: 'الأسئلة',
+      login: 'تسجيل الدخول',
+      cta: 'ابدأ مجاناً',
+    },
+    hero: {
+      eyebrow: 'AUTOTELE CLOUD ENGINE',
+      headlineLine1: 'حوّل قنوات تليجرام المعقدة إلى',
+      headlineLine2: 'عمليات نشر ذاتية 24/7.',
+      subtitle: 'بنية سحابية مستقلة لأتمتة شبكات التبادل الإعلاني: نشر موجي مضاد للحظر، تنظيف تلقائي بعد انتهاء الصلاحية، وعزل كامل عبر بروكسي SOCKS5 وتشفير AES-128.',
+      primaryCta: 'ابدأ تجربة 3 أيام مجاناً',
+      secondaryCta: 'شاهد العرض الحي',
+    },
+    about: {
+      eyebrow: 'عن AUTOTELE',
+      statementPrefix: 'تمنح AutoTele مديري الشبكات الإعلانية',
+      statementMuted: 'محرك نشر سحابي موثوق يجمع بين سرعة الإرسال الموجي، نظافة القنوات التلقائية، وحماية الحسابات بدون أي تعقيد.',
+      sub: 'تمت هندسة الخوادم لتعمل على مدار الساعة في معزل تام عن جهازك الشخصي — مع بقاء جلستك محفوظة وجاهزة فور التجديد.',
+      metrics: [
+        { num: 639, suffix: 'K+', label: 'إعلان منشور فعلياً', sub: 'عمليات بث مؤتمتة عبر السحابة' },
+        { num: 530, suffix: 'K+', label: 'عملية مسح وتنظيف', sub: 'إزالة آلية فور انتهاء الوقت' },
+        { num: 93.5, suffix: '%', decimals: 1, label: 'معدل نجاح الحملات', sub: 'توزيع موجي يتفادى FloodWait' },
+      ],
+    },
+    oldWay: {
+      eyebrow: 'الطريقة التقليدية · THE OLD WAY',
+      headline: 'قنواتك لا يجب أن تعتمد على النشر اليدوي.',
+      sub: 'قم بالتمرير لاكتشاف كيف تقضي البنية السحابية على أخطاء التشغيل التقليدية',
+      dialCenterLabel: 'عقدة التنفيذ',
+      steps: [
+        {
+          code: '/001',
+          title: 'النشر اليدوي المرهق',
+          desc: 'قضاء ساعات يومياً في نسخ المنشورات ولصقها يدوياً قناةً تلو الأخرى مع احتمالية نسيان المجموعات المهمة.',
+          statusLabel: 'بديل AutoTele: نشر موجي بضغطة واحدة عبر .يلا',
+          nodeTag: 'QUEUE',
+        },
+        {
+          code: '/002',
+          title: 'تراكم الإعلانات المنتهية',
+          desc: 'بقاء الإعلانات القديمة داخل قنوات التبادل بعد انتهاء المدة المتفق عليها يضعف تفاعل منشوراتك وسمعتك.',
+          statusLabel: 'بديل AutoTele: مؤقت TTL يحذف كل منشور بدقة',
+          nodeTag: 'AUTO-TTL',
+        },
+        {
+          code: '/003',
+          title: 'قيود FloodWait وحظر الحسابات',
+          desc: 'إرسال عشرات الطلبات المتتالية دفعة واحدة من نفس العنوان يكشف النشاط الآلي ويعرّض حسابك للتقييد.',
+          statusLabel: 'بديل AutoTele: تباعد موجي ذكي + عزل SOCKS5',
+          nodeTag: 'SOCKS5',
+        },
+        {
+          code: '/004',
+          title: 'توقف الهاتف وفقدان الجلسة',
+          desc: 'انقطاع اتصال هاتفك أو انتهاء الاشتراك يجبرك في الأنظمة التقليدية على إعادة ربط الجلسة وضبط كل القنوات مجدداً.',
+          statusLabel: 'بديل AutoTele: خوادم 24/7 + حفظ الجلسة حتى بعد التجديد',
+          nodeTag: 'VAULT',
+        },
+      ],
+    },
+    isometric: {
+      eyebrow: 'تعرّف على AUTOTELE',
+      headline: 'طبقة أتمتة سحابية واحدة لإدارة شبكة قنواتك بالكامل.',
+      hint: 'مرر المؤشر أو اضغط على أي وحدة لاكتشاف وظيفتها داخل المحرك',
+      tiles: [
+        { id: 'wave', title: 'Wave Engine', badge: '.يلا', desc: 'تقسيم الحملات إلى موجات متباعدة لتفادي حدود FloodWait بنسبة نجاح 93.5%.' },
+        { id: 'ttl', title: 'TTL Cleaner', badge: '.مسح', desc: 'حذف تلقائي وفوري للمنشورات المنتهية لضمان نظافة القنوات الشريكة.' },
+        { id: 'core', title: 'AutoTele Core', badge: '24/7', desc: 'النواة السحابية على AWS & Docker التي تنسق آلاف الحملات دون توقف.' },
+        { id: 'folders', title: 'Folder Sync', badge: '.تحديث', desc: 'مزامنة مباشرة لمجلدات تليجرام واستيراد القنوات الجديدة في لحظة.' },
+        { id: 'socks', title: 'SOCKS5 Shield', badge: 'ISOLATED', desc: 'نفق بروكسي مستقل لكل حساب يمنع تداخل البصمات بين المشتركين.' },
+        { id: 'vault', title: 'AES-128 Vault', badge: 'LOCKED', desc: 'تشفير كامل لبيانات الجلسات مع الاحتفاظ بالربط تلقائياً بعد تجديد الاشتراك.' },
+      ],
+    },
+    modules: {
+      eyebrow: 'القدرات الهندسية · CORE MODULES',
+      headline: 'امنح كل حملة إعلانية محرك تشغيل مستقلاً.',
+      items: [
+        {
+          id: 'wave',
+          title: 'محرك الموجات المضاد للحظر',
+          desc: 'يوزّع الإرسال على دفعات ذكية بتباعد عشوائي مدروس يتكيّف مع سرعة استجابة تليجرام.',
+          tag: 'WAVE PACING',
+        },
+        {
+          id: 'ttl',
+          title: 'التنظيف التلقائي واليدوي',
+          desc: 'تحديد عمر بقاء الإعلان بالساعة أو الدقيقة، مع حذف الدورات السابقة قبل إطلاق الدورة الجديدة.',
+          tag: 'ZERO LEFTOVERS',
+        },
+        {
+          id: 'vault',
+          title: 'عزل SOCKS5 وبقاء الجلسة',
+          desc: 'تشفير AES-128 للجلسة مع بروكسي مخصص، ولا تُحذف الجلسة أو يُطلب إعادة ربطها عند تجديد الباقة.',
+          tag: 'AES-128 VAULT',
+        },
+        {
+          id: 'cli',
+          title: 'الرسائل المحفوظة + لوحة الويب',
+          desc: 'تحكم كامل عبر متصفحك أو بأوامر مختصرة مثل .يلا و.حملة مباشرة من داخل تطبيق تليجرام.',
+          tag: 'DUAL CONTROL',
+        },
+      ],
+    },
+    workflows: {
+      eyebrow: 'مسارات جاهزة للتشغيل · SAVED MESSAGES CLI',
+      headline: 'ابدأ بالأوامر الجاهزة التي تحتاجها يومياً.',
+      ctaTop: 'فتح لوحة العميل',
+      useTemplate: 'جرّب المحاكاة',
+      items: [
+        {
+          code: '/001',
+          cmd: '.يلا',
+          title: 'النشر الموجي الفوري',
+          flow: 'منشورك ← موجات آمنة ← 84 قناة ← تنظيف تلقائي',
+          userMsg: 'رداً على إعلانك:\n.يلا 2h',
+          botReply: 'جاري البث عبر 3 موجات متباعدة. تم ضبط مؤقت المسح التلقائي بعد ساعتين بدقة.',
+        },
+        {
+          code: '/002',
+          cmd: '.حملة',
+          title: 'حملات مجدولة متكررة',
+          flow: 'جدول زمني ← حذف القديم ← إعادة النشر 24/7',
+          userMsg: 'رداً على الإعلان:\n.حملة كل 3 ساعات',
+          botReply: 'تم اعتماد الحملة الدورية #1806. يعمل المحرك سحابياً حتى عند إغلاق هاتفك.',
+        },
+        {
+          code: '/003',
+          cmd: '.مسح',
+          title: 'تطهير القنوات بضغطة',
+          flow: 'قراءة السجل ← تحديد المعرفات ← حذف فوري نظيف',
+          userMsg: '.مسح',
+          botReply: 'تم تنظيف 64 منشوراً نشطاً من كافة قنوات المجلد خلال 3.8 ثانية بدون أي أثر.',
+        },
+        {
+          code: '/004',
+          cmd: '.اولويات',
+          title: 'تصدّر القنوات ذات الأولوية',
+          flow: 'قائمة VIP ← الموجة الأولى ← أعلى ظهور مبكر',
+          userMsg: '.اولويات @vip_exchange @top_deals',
+          botReply: 'تم تثبيت القنوات المختارة في صدارة الموجة الأولى لجميع حملاتك القادمة.',
+        },
+        {
+          code: '/005',
+          cmd: '.تحديث',
+          title: 'مزامنة مجلدات تليجرام',
+          flow: 'Chat Folders ← فحص الصلاحيات ← تحديث آلي',
+          userMsg: '.تحديث',
+          botReply: 'تم استيراد 12 قناة جديدة وإزالة القنوات المغلقة. المجلد محدّث بالكامل.',
+        },
+        {
+          code: '/006',
+          cmd: '.المهام',
+          title: 'مراقبة الحملات الجارية',
+          flow: 'حالة العقد ← عد تنازلي ← إيقاف أو استئناف',
+          userMsg: '.المهام',
+          botReply: 'يوجد 3 حملات نشطة الآن. الإطلاق القادم بعد 18 دقيقة بنسبة استقرار 100%.',
+        },
+      ],
+    },
+    pricing: {
+      eyebrow: 'الباقات والأسعار · PRICING',
+      headline: 'خطط واضحة مصممة لكل حجم شبكة.',
+      sub: 'ابدأ مجاناً لـ 3 أيام، وطوّر باقتك عبر USDT بتفعيل فوري مع بقاء جلستك محفوظة دائماً.',
+      plans: [
+        {
+          id: 'trial',
+          code: 'TIER 01',
+          name: 'تجربة مجانية',
+          price: '$0',
+          period: 'لمدة 3 أيام',
+          desc: 'اختبار كامل لمحرك النشر الموجي والتنظيف الذكي بدون التزام.',
+          features: ['وصول كامل لمحرك النشر', 'أوامر الرسائل المحفوظة', 'تنظيف تلقائي للمنشورات', 'عزل بروكسي SOCKS5'],
+          cta: 'ابدأ التجربة المجانية',
+          featured: false,
+        },
+        {
+          id: 'biweekly',
+          code: 'TIER 02',
+          name: 'الخطة النصف شهرية',
+          price: '$20',
+          period: 'لكل 14 يوماً',
+          desc: 'انطلاقة سريعة ومرنة لإدارة حملات التبادل المكثفة.',
+          features: ['نشر على جميع المجلدات', 'حملات مجدولة 24/7', 'أولويات القنوات والتقارير', 'الجلسة محفوظة عند التجديد'],
+          cta: 'اختر أسبوعين',
+          featured: false,
+        },
+        {
+          id: 'monthly',
+          code: 'POPULAR',
+          name: 'الخطة الاحترافية',
+          price: '$40',
+          period: 'شهرياً / 30 يوماً',
+          desc: 'الخيار المعتمد لمديري القنوات والشبكات الإعلانية النشطة يومياً.',
+          features: ['أعلى سرعة توزيع موجي آمن', 'حملات متكررة غير محدودة', 'حذف ذكي ومزامنة المجلدات', 'بروكسي مخصص + دعم أولوية'],
+          cta: 'فعّل الخطة الشهرية',
+          featured: true,
+        },
+        {
+          id: 'yearly',
+          code: 'ENTERPRISE',
+          name: 'الباقة السنوية',
+          price: '$999',
+          period: 'لمدة 365 يوماً',
+          desc: 'استقرار مؤسسي متواصل طوال العام لأكبر الشبكات الإعلانية.',
+          features: ['تشغيل سحابي لعام كامل', 'أقصى استقرار للجلسات والعقد', 'أولوية موارد الخادم', 'ترقية فورية من لوحة العميل'],
+          cta: 'اختر السنوية',
+          featured: false,
+        },
+      ],
+    },
+    faq: {
+      eyebrow: 'الأسئلة الشائعة · FAQ',
+      headline: 'ما الذي يقدمه AutoTele فعلياً؟',
+      cta: 'ابدأ مجاناً الآن',
+      items: [
+        {
+          q: 'هل يسبب AutoTele حظراً لحسابي في تليجرام؟',
+          a: 'لا — كل جلسة تعمل داخل بروكسي SOCKS5 مخصص مع خوارزمية موجات (Wave Engine) تتباعد زمنياً وتمنع تراكم طلبات FloodWait.',
+        },
+        {
+          q: 'ماذا يحدث لجلستي وقنواتي بعد انتهاء مدة الاشتراك؟',
+          a: 'تبقى جلستك مشفرة بمفتاح AES-128 ومربوطة بحسابك دون أي مسح. بمجرد تجديد اشتراكك تعود جميع حملاتك وقنواتك للعمل تلقائياً دون إعادة ربط.',
+        },
+        {
+          q: 'هل أحتاج لإبقاء الموبايل أو الكمبيوتر مفتوحاً؟',
+          a: 'إطلاقاً. المنظومة مبنية على AWS & Docker Workers وتعمل 24 ساعة سحابياً حتى مع إغلاق جهازك تماماً.',
+        },
+        {
+          q: 'كيف أضيف أكثر من 50 قناة دفعة واحدة؟',
+          a: 'ضع قنواتك داخل مجلد تليجرام (Chat Folder) ثم استخدم أمر .تحديث أو زر المزامنة في لوحة التحكم لاستيرادها في ثوانٍ.',
+        },
+        {
+          q: 'هل يمكنني مشاهدة فيديو شرح قبل البدء؟',
+          a: 'نعم، اضغط على "شاهد العرض الحي" في أعلى الصفحة لفتح الفيديو العملي الكامل لتشغيل المنصة.',
+        },
+      ],
+    },
+    closing: {
+      eyebrow: 'جاهز للانطلاق؟',
+      headline: 'مشغّل حملاتك القادم يعمل الآن على السحابة.',
+      cta: 'ابدأ تجربة 3 أيام مجاناً',
+      secondary: 'الدخول للوحة التحكم',
+    },
+    footer: {
+      tagline: 'أتمتة سحابية لقنوات تليجرام بعزل SOCKS5 وتشفير AES-128.',
+      col1: 'المنصة',
+      col2: 'الوصول',
+      copyright: 'AutoTele Cloud Infrastructure. جميع الحقوق محفوظة.',
+    },
+    modal: {
+      demoTitle: 'العرض التفاعلي لمنصة AutoTele',
+      close: 'إغلاق',
+      simTitle: 'محاكاة حية لأمر الرسائل المحفوظة',
+      tryNow: 'تفعيل واستخدام الآن',
+    },
   },
-  {
-    id: 'monthly',
-    badge: '⭐ الأكثر طلباً', badgeColor: '#00c8ff',
-    name: 'شهري', price: '$50', original: null, period: '/ شهر', saving: null,
-    features: ['نشر في أكثر من 100 قناة بضغطة زر', 'مزامنة المجلدات وحظر القنوات تلقائياً', 'حذف الإعلانات أوتوماتيكياً بدقة ثانية', 'تفعيل استيكر مخصص مانع للحظر'],
-    isPrimary: true, btnText: 'تفعيل الباقة الشهرية',
+  en: {
+    pageTitle: 'AutoTele | Autonomous Telegram Cloud Infrastructure',
+    nav: {
+      about: 'About',
+      oldWay: 'The Problem',
+      stack: 'Architecture',
+      workflows: 'Workflows',
+      pricing: 'Pricing',
+      faq: 'FAQ',
+      login: 'Sign In',
+      cta: 'Start Free',
+    },
+    hero: {
+      eyebrow: 'AUTOTELE CLOUD ENGINE',
+      headlineLine1: 'Turn complex Telegram exchanges into',
+      headlineLine2: 'autonomous 24/7 pipelines.',
+      subtitle: 'Autonomous cloud infrastructure for Telegram ad networks: anti-flood wave distribution, scheduled TTL auto-cleanup, isolated SOCKS5 proxies, and Fernet AES-128 session vaults.',
+      primaryCta: 'Start 3-Day Free Trial',
+      secondaryCta: 'Watch Live Demo',
+    },
+    about: {
+      eyebrow: 'ABOUT AUTOTELE',
+      statementPrefix: 'AutoTele helps Telegram operators',
+      statementMuted: 'automate repetitive broadcasting, purge expired posts cleanly, and scale channel networks without ban anxiety.',
+      sub: 'Engineered on isolated cloud workers running 24/7 — keeping your encrypted sessions alive seamlessly even across subscription renewals.',
+      metrics: [
+        { num: 639, suffix: 'K+', label: 'Publications Delivered', sub: 'Verified automated cloud dispatches' },
+        { num: 530, suffix: 'K+', label: 'Scheduled Cleanups', sub: 'Zero leftover clutter in partner channels' },
+        { num: 93.5, suffix: '%', decimals: 1, label: 'Campaign Success Rate', sub: 'Adaptive wave pacing avoids FloodWait' },
+      ],
+    },
+    oldWay: {
+      eyebrow: 'THE OLD WAY',
+      headline: "Your growth shouldn't be manual.",
+      sub: 'Scroll to inspect how autonomous cloud infrastructure replaces brittle manual habits',
+      dialCenterLabel: 'ENGINE NODE',
+      steps: [
+        {
+          code: '/001',
+          title: 'Manual copy-paste broadcasting',
+          desc: 'Spending hours every day pasting ads across dozens of exchange channels one by one with zero consistency.',
+          statusLabel: 'AutoTele Shift: One-command wave launch via .يلا',
+          nodeTag: 'QUEUE',
+        },
+        {
+          code: '/002',
+          title: 'Orphaned expired ads left behind',
+          desc: 'Forgetting to delete expired posts triggers partner complaints, channel mutes, and messy feeds.',
+          statusLabel: 'AutoTele Shift: Precision TTL countdown auto-purge',
+          nodeTag: 'AUTO-TTL',
+        },
+        {
+          code: '/003',
+          title: 'FloodWait & IP collisions',
+          desc: 'Firing rapid bursts from shared residential IPs triggers Telegram rate limits and account restrictions.',
+          statusLabel: 'AutoTele Shift: Adaptive wave pacing + SOCKS5 isolation',
+          nodeTag: 'SOCKS5',
+        },
+        {
+          code: '/004',
+          title: 'Offline phones & dropped sessions',
+          desc: 'Legacy tools force you to keep devices online or re-authenticate from scratch whenever a plan renews.',
+          statusLabel: 'AutoTele Shift: 24/7 cloud workers + persistent AES-128 vault',
+          nodeTag: 'VAULT',
+        },
+      ],
+    },
+    isometric: {
+      eyebrow: 'MEET AUTOTELE',
+      headline: 'One automation layer for your entire channel network.',
+      hint: 'Hover or click any module tile in the stack to inspect its role',
+      tiles: [
+        { id: 'wave', title: 'Wave Engine', badge: '.يلا', desc: 'Splits large channel targets into adaptive wave batches achieving 93.5% delivery.' },
+        { id: 'ttl', title: 'TTL Cleaner', badge: '.مسح', desc: 'Automatically purges expired exchange posts on the exact second without leftovers.' },
+        { id: 'core', title: 'AutoTele Core', badge: '24/7', desc: 'Production AWS + Docker orchestration handling hundreds of thousands of runs.' },
+        { id: 'folders', title: 'Folder Sync', badge: '.تحديث', desc: 'Syncs native Telegram Chat Folders in one click without manual ID copying.' },
+        { id: 'socks', title: 'SOCKS5 Shield', badge: 'ISOLATED', desc: 'Dedicated isolated SOCKS5 network tunnel per user session.' },
+        { id: 'vault', title: 'AES-128 Vault', badge: 'LOCKED', desc: 'Fernet encrypted session storage — seamlessly stays connected upon renewal.' },
+      ],
+    },
+    modules: {
+      eyebrow: 'CORE ARCHITECTURE',
+      headline: 'Give every campaign an intelligent cloud operator.',
+      items: [
+        {
+          id: 'wave',
+          title: 'Anti-Flood Wave Operator',
+          desc: 'Automatically spaces deliveries into human-paced waves so large channel lists never hit rate walls.',
+          tag: 'WAVE PACING',
+        },
+        {
+          id: 'ttl',
+          title: 'Zero-Leftover TTL Cleaner',
+          desc: 'Tracks every message ID published and cleanly removes expired posts prior to the next cycle.',
+          tag: 'AUTO CLEANUP',
+        },
+        {
+          id: 'vault',
+          title: 'SOCKS5 & Persistent Vault',
+          desc: 'Dedicated proxy tunnel and encrypted AES-128 storage that survives plan expiration and resumes on renewal.',
+          tag: 'SESSION VAULT',
+        },
+        {
+          id: 'cli',
+          title: 'Saved Messages CLI + Web SaaS',
+          desc: 'Trigger campaigns directly from Telegram Saved Messages or manage fleets inside the web dashboard.',
+          tag: 'DUAL INTERFACE',
+        },
+      ],
+    },
+    workflows: {
+      eyebrow: 'READY-TO-RUN WORKFLOWS',
+      headline: 'Start with the commands your campaigns already need.',
+      ctaTop: 'Launch Dashboard',
+      useTemplate: 'Preview Flow',
+      items: [
+        {
+          code: '/001',
+          cmd: '.يلا',
+          title: 'Instant Wave Broadcast',
+          flow: 'Ad Draft -> Safe Waves -> 84 Channels -> Auto-TTL',
+          userMsg: 'Reply to your post:\n.يلا 2h',
+          botReply: 'Dispatching across 3 paced waves. Auto-cleanup scheduled cleanly for +2 hours.',
+        },
+        {
+          code: '/002',
+          cmd: '.حملة',
+          title: 'Recurring Cloud Campaigns',
+          flow: 'Cron Interval -> Clean Old Post -> Re-Publish 24/7',
+          userMsg: 'Reply to ad:\n.حملة كل 3 ساعات',
+          botReply: 'Recurring campaign #1806 active. Cloud workers execute continuously even offline.',
+        },
+        {
+          code: '/003',
+          cmd: '.مسح',
+          title: 'One-Command Channel Purge',
+          flow: 'Read Ledger -> Fetch Message IDs -> Clean Delete',
+          userMsg: '.مسح',
+          botReply: 'Cloud purge finished: 64 active posts removed cleanly across your folder in 3.8s.',
+        },
+        {
+          code: '/004',
+          cmd: '.اولويات',
+          title: 'VIP Channel Prioritization',
+          flow: 'Priority List -> Wave 01 Slot -> Peak Visibility',
+          userMsg: '.اولويات @vip_exchange @top_deals',
+          botReply: 'Pinned selected partners to the head of Wave 01 for all upcoming runs.',
+        },
+        {
+          code: '/005',
+          cmd: '.تحديث',
+          title: 'Native Chat Folder Sync',
+          flow: 'Telegram Folders -> Permission Check -> Live Sync',
+          userMsg: '.تحديث',
+          botReply: 'Synced Telegram Chat Folders: 12 new channels added, closed channels pruned.',
+        },
+        {
+          code: '/006',
+          cmd: '.المهام',
+          title: 'Live Task & Queue Control',
+          flow: 'Active Workers -> Next Countdown -> Pause / Resume',
+          userMsg: '.المهام',
+          botReply: '3 active campaigns online. Next automated wave scheduled in 18 minutes.',
+        },
+      ],
+    },
+    pricing: {
+      eyebrow: 'TRANSPARENT PRICING',
+      headline: 'Built to scale with your channel footprint.',
+      sub: 'Start with a 3-day free trial and upgrade via USDT with instant activation and persistent sessions.',
+      plans: [
+        {
+          id: 'trial',
+          code: 'TIER 01',
+          name: 'Free Trial',
+          price: '$0',
+          period: 'for 3 days',
+          desc: 'Full access to wave publishing and auto-TTL cleanup with zero commitment.',
+          features: ['Full cloud wave engine', 'Saved Messages commands', 'Automated TTL deletion', 'SOCKS5 proxy isolation'],
+          cta: 'Start Free Trial',
+          featured: false,
+        },
+        {
+          id: 'biweekly',
+          code: 'TIER 02',
+          name: 'Biweekly Starter',
+          price: '$20',
+          period: 'per 14 days',
+          desc: 'Agile 2-week pass built for focused ad exchange sprints.',
+          features: ['Unlimited folder dispatches', '24/7 scheduled campaigns', 'Priority channel ordering', 'Session preserved on renewal'],
+          cta: 'Choose Biweekly',
+          featured: false,
+        },
+        {
+          id: 'monthly',
+          code: 'MOST POPULAR',
+          name: 'Pro Operator',
+          price: '$40',
+          period: 'per 30 days',
+          desc: 'The standard tier for full-time Telegram exchange managers and ad networks.',
+          features: ['Peak anti-flood wave pacing', 'Unlimited recurring schedules', 'Smart cleanup + folder sync', 'Dedicated SOCKS5 + priority'],
+          cta: 'Activate Pro Monthly',
+          featured: true,
+        },
+        {
+          id: 'yearly',
+          code: 'ENTERPRISE',
+          name: 'Annual Fleet',
+          price: '$999',
+          period: 'per 365 days',
+          desc: 'Uninterrupted year-round infrastructure for high-volume operators.',
+          features: ['Full 12-month uptime', 'Maximum session & node stability', 'Priority cloud throughput', 'Instant dashboard upgrade'],
+          cta: 'Choose Annual',
+          featured: false,
+        },
+      ],
+    },
+    faq: {
+      eyebrow: 'FAQ',
+      headline: 'Everything you need to know.',
+      cta: 'Start Free Trial',
+      items: [
+        {
+          q: 'Does AutoTele risk banning my Telegram account?',
+          a: 'No — every user runs inside an isolated SOCKS5 network tunnel combined with adaptive wave pacing that eliminates rapid-fire FloodWait spikes.',
+        },
+        {
+          q: 'What happens to my linked Telegram session when my plan expires?',
+          a: 'Your AES-128 encrypted session remains safely stored and linked. As soon as you renew, all campaigns and channels resume automatically without re-authenticating.',
+        },
+        {
+          q: 'Do I have to keep my phone or laptop powered on?',
+          a: 'Never. Campaigns and TTL cleanup jobs execute 24/7 inside isolated Docker workers on AWS.',
+        },
+        {
+          q: 'How do I import 50+ exchange channels quickly?',
+          a: 'Simply group your channels in a Telegram Chat Folder and run .تحديث or click Sync in the web dashboard.',
+        },
+        {
+          q: 'Can I preview a full walkthrough before signing up?',
+          a: 'Yes — click "Watch Live Demo" at the top of the page to launch the full platform video walkthrough.',
+        },
+      ],
+    },
+    closing: {
+      eyebrow: 'READY TO AUTOMATE?',
+      headline: 'Your next channel operator is already on the cloud.',
+      cta: 'Start 3-Day Free Trial',
+      secondary: 'Open Client Dashboard',
+    },
+    footer: {
+      tagline: 'Autonomous Telegram cloud automation with SOCKS5 isolation & AES-128 vaults.',
+      col1: 'Platform',
+      col2: 'Access',
+      copyright: 'AutoTele Cloud Infrastructure. All rights reserved.',
+    },
+    modal: {
+      demoTitle: 'AutoTele Live Platform Walkthrough',
+      close: 'Close',
+      simTitle: 'Saved Messages Live Simulation',
+      tryNow: 'Launch & Activate Now',
+    },
   },
-  {
-    id: 'half_year',
-    badge: 'وفر $60 (خصم 20%)', badgeColor: '#f59e0b',
-    name: '6 شهور', price: '$240', original: '$300', period: '/ 6 شهور', saving: 'وفّر $60 ($40/شهر)',
-    features: ['توفير $60 بمعدل ($40/شهر فقط)', 'خوادم خاصة فائقة السرعة للعميل', 'دعم كامل لوكيل (Proxy SOCKS5) خاص', 'دعم فني مخصص ومباشر 24/7'],
-    isPrimary: false, btnText: 'تفعيل باقة 6 شهور',
-  },
-  {
-    id: 'yearly',
-    badge: 'وفر $200 (4 شهور مجاناً 👑)', badgeColor: '#f59e0b',
-    name: 'سنوي', price: '$400', original: '$600', period: '/ سنة', saving: 'وفّر 4 شهور ($200)',
-    features: ['توفير قيمة 4 شهور مجاناً 🎁 ($33/شهر)', 'نشر وإدارة قنوات غير محدودة', 'بروكسي SOCKS5 مخصص مجاني مدمج', 'مستشار ومدير حساب مخصص بالكامل'],
-    isPrimary: false, btnText: 'تفعيل الباقة السنوية',
-  },
-];
+};
 
-function Pricing3DCarousel({ onGoToApp, isMobile }) {
-  const [active, setActive] = useState(1);
-  const touchStart = useRef(null);
-  const n = PLANS.length;
+const goToApp = (planKey) => {
+  if (planKey) {
+    window.location.href = `app.html?plan=${encodeURIComponent(planKey)}`;
+  } else {
+    window.location.href = 'app.html';
+  }
+};
 
-  const prev = () => setActive(i => (i - 1 + n) % n);
-  const next = () => setActive(i => (i + 1) % n);
+const handleSpotlightMove = (e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+  e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+};
 
-  const onTouchStart = (e) => { touchStart.current = e.touches[0].clientX; };
-  const onTouchEnd = (e) => {
-    if (!touchStart.current) return;
-    const diff = touchStart.current - e.changedTouches[0].clientX;
-    if (diff > 40) next();
-    else if (diff < -40) prev();
-    touchStart.current = null;
-  };
-
-  // Compute position: 0=center, -1=left, +1=right, others=hidden
-  const getPos = (i) => {
-    let d = i - active;
-    if (d > n / 2) d -= n;
-    if (d < -n / 2) d += n;
-    return d;
-  };
-
-  const getStyle = (pos) => {
-    const abs = Math.abs(pos);
-    if (abs > 1) return null; // hide beyond 2 slots
-    if (pos === 0) return {
-      transform: 'translateX(0) scale(1) rotateY(0deg) translateZ(0px)',
-      zIndex: 30, opacity: 1, filter: 'none',
-    };
-    const dir = pos > 0 ? 1 : -1;
-    if (isMobile) return {
-      transform: `translateX(${dir * 72}%) scale(0.82) rotateY(${dir * -18}deg) translateZ(-60px)`,
-      zIndex: 10, opacity: 0.55, filter: 'blur(1px)',
-    };
-    return {
-      transform: `translateX(${dir * 68}%) scale(0.84) rotateY(${dir * -22}deg) translateZ(-80px)`,
-      zIndex: 10, opacity: 0.6, filter: 'blur(1px)',
-    };
-  };
-
-  return (
-    <div style={{ width: '100%', maxWidth: 900, margin: '0 auto' }}>
-      {/* Dots */}
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 32 }}>
-        {PLANS.map((_, i) => (
-          <button key={i} onClick={() => setActive(i)} style={{ width: i === active ? 30 : 10, height: 10, borderRadius: 5, border: 'none', cursor: 'pointer', background: i === active ? '#0066ff' : 'rgba(0,100,200,0.3)', transition: 'all 0.35s', padding: 0 }} />
+/* -------------------------------------------------------------------------- */
+/* Sculptural Rotating Hero Knot SVG (Inspired by Oliviera Centerpiece)       */
+/* -------------------------------------------------------------------------- */
+const HeroSculpturalEmblem = () => (
+  <div className="relative w-36 h-36 sm:w-44 sm:h-44 mx-auto flex items-center justify-center" data-hero-emblem>
+    <div className="absolute inset-2 rounded-full bg-white/20 blur-2xl pointer-events-none" />
+    <svg
+      viewBox="0 0 200 200"
+      width="176"
+      height="176"
+      className="relative z-10 block w-36 h-36 sm:w-44 sm:h-44 drop-shadow-[0_24px_45px_rgba(0,0,0,0.85)]"
+    >
+      <defs>
+        <linearGradient id="knotFaceA" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#464b57" />
+          <stop offset="50%" stopColor="#1c1f26" />
+          <stop offset="100%" stopColor="#090a0d" />
+        </linearGradient>
+        <linearGradient id="knotFaceB" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#697182" />
+          <stop offset="100%" stopColor="#14171d" />
+        </linearGradient>
+      </defs>
+      <g className="spin-ultra-slow" style={{ transformOrigin: '100px 100px' }}>
+        {[0, 60, 120, 180, 240, 300].map((deg) => (
+          <g key={deg} transform={`rotate(${deg} 100 100)`}>
+            <polygon
+              points="100,18 148,46 132,76 84,48"
+              fill="url(#knotFaceA)"
+              stroke="rgba(255,255,255,0.28)"
+              strokeWidth="1.4"
+            />
+            <polygon
+              points="148,46 164,84 134,88 132,76"
+              fill="url(#knotFaceB)"
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth="1.2"
+            />
+          </g>
         ))}
+        <circle cx="100" cy="100" r="24" fill="#0b0d11" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" />
+        <circle cx="100" cy="100" r="6" fill="#f4f5f7" />
+      </g>
+    </svg>
+  </div>
+);
+
+/* -------------------------------------------------------------------------- */
+/* Isometric Layered Stack Component ("Meet AutoTele")                        */
+/* -------------------------------------------------------------------------- */
+const IsometricStack = ({ tiles, activeTileId, onSelectTile }) => {
+  const layoutCoords = [
+    { id: 'wave', cx: 0, cy: -84, speed: 0.1 },
+    { id: 'ttl', cx: -102, cy: -28, speed: 0.14 },
+    { id: 'folders', cx: 102, cy: -28, speed: 0.14 },
+    { id: 'core', cx: 0, cy: 28, speed: 0.06, centerHero: true },
+    { id: 'socks', cx: -102, cy: 84, speed: 0.18 },
+    { id: 'vault', cx: 102, cy: 84, speed: 0.18 },
+  ];
+
+  const tileById = {};
+  tiles.forEach((t) => {
+    tileById[t.id] = t;
+  });
+
+  const activeTile = tileById[activeTileId] || tiles[2];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      {/* Isometric Visual Stage */}
+      <div className="lg:col-span-7 relative h-[360px] sm:h-[420px] flex items-center justify-center select-none" data-parallax-section>
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,transparent_62%)] pointer-events-none" />
+        <div className="relative w-full max-w-[460px] h-full flex items-center justify-center">
+          {layoutCoords.map((pos) => {
+            const tile = tileById[pos.id];
+            const isSelected = activeTileId === pos.id;
+            const isCore = Boolean(pos.centerHero);
+            return (
+              <button
+                key={pos.id}
+                type="button"
+                data-parallax-layer
+                data-parallax-speed={pos.speed}
+                onMouseEnter={() => onSelectTile(pos.id)}
+                onClick={() => onSelectTile(pos.id)}
+                style={{
+                  transform: `translate(${pos.cx}px, ${pos.cy}px) rotateX(54deg) rotateZ(-42deg)`,
+                }}
+                className={`absolute w-28 h-28 sm:w-32 sm:h-32 rounded-2xl border transition-all duration-300 cursor-pointer flex flex-col items-center justify-center gap-1.5 shadow-[0_24px_50px_rgba(0,0,0,0.85)] ${
+                  isCore
+                    ? 'bg-[#f4f5f7] text-[#060709] border-white z-20 ring-4 ring-white/15'
+                    : isSelected
+                    ? 'bg-[#1c1f27] text-white border-white/40 z-30'
+                    : 'bg-[#101217] text-[#b4b9c4] border-white/15 hover:border-white/35 z-10'
+                }`}
+              >
+                <span
+                  className={`font-mono text-[10px] px-2 py-0.5 rounded-full border ${
+                    isCore
+                      ? 'bg-[#060709] text-white border-[#060709]'
+                      : isSelected
+                      ? 'bg-white/15 text-white border-white/30'
+                      : 'bg-white/5 text-[#767c89] border-white/10'
+                  }`}
+                  dir="ltr"
+                >
+                  {tile.badge}
+                </span>
+                <span className="font-mono text-xs font-bold tracking-tight">{tile.title}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* 3D Stage */}
-      <div
-        onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
-        style={{ position: 'relative', height: isMobile ? 520 : 500, perspective: '1200px', perspectiveOrigin: '50% 40%' }}
-      >
-        {PLANS.map((plan, i) => {
-          const pos = getPos(i);
-          const style = getStyle(pos);
-          if (!style) return null;
+      {/* Selected Layer Inspector Card */}
+      <div className="lg:col-span-5">
+        <div
+          onMouseMove={handleSpotlightMove}
+          className="arch-card rounded-2xl p-6 sm:p-8 space-y-5"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-mono text-xs px-3 py-1 rounded-full bg-white/10 border border-white/15 text-white" dir="ltr">
+              {activeTile.badge}
+            </span>
+            <span className="font-mono text-[11px] text-[#767c89]">LAYER INSPECTOR</span>
+          </div>
 
-          return (
-            <div key={i} onClick={() => pos !== 0 && setActive(i)}
-              style={{
-                position: 'absolute', top: 0, left: '50%',
-                width: isMobile ? '80%' : '42%',
-                minHeight: isMobile ? 440 : 460,
-                marginLeft: isMobile ? '-40%' : '-21%',
-                transformStyle: 'preserve-3d',
-                transition: 'all 0.55s cubic-bezier(0.4,0,0.2,1)',
-                cursor: pos !== 0 ? 'pointer' : 'default',
-                ...style,
-              }}
-            >
-              {/* Card */}
-              <div style={{
-                width: '100%', height: '100%',
-                background: plan.isPrimary && pos === 0
-                  ? 'linear-gradient(135deg,#0041cc,#0028a0)'
-                  : pos === 0
-                    ? 'linear-gradient(135deg,rgba(0,28,95,0.92),rgba(4,12,45,0.95))'
-                    : 'linear-gradient(135deg,rgba(0,18,70,0.7),rgba(2,8,35,0.75))',
-                border: plan.isPrimary && pos === 0
-                  ? '2px solid rgba(0,200,255,0.65)'
-                  : '1px solid rgba(0,100,200,0.28)',
-                borderRadius: 22, padding: '30px 24px',
-                boxShadow: plan.isPrimary && pos === 0
-                  ? '0 0 60px rgba(0,100,255,0.4), 0 20px 60px rgba(0,0,0,0.5)'
-                  : '0 8px 40px rgba(0,0,0,0.45)',
-                display: 'flex', flexDirection: 'column', gap: 16,
-                overflow: 'hidden', position: 'relative',
-              }}>
-                {/* Top shine */}
-                {plan.isPrimary && pos === 0 && (
-                  <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 2, background: 'linear-gradient(90deg,transparent,#00c8ff,transparent)' }} />
-                )}
+          <h3 className="font-heading text-2xl font-bold text-white">{activeTile.title}</h3>
+          <p className="text-sm sm:text-base text-[#b4b9c4] leading-relaxed min-h-[56px]">
+            {activeTile.desc}
+          </p>
 
-                {/* Badge */}
-                <div style={{ display: 'inline-flex', alignSelf: 'flex-start', background: plan.badgeColor + '22', border: `1px solid ${plan.badgeColor}66`, color: plan.badgeColor, fontSize: 10, fontWeight: 700, padding: '4px 12px', borderRadius: 20 }}>
-                  {plan.badge}
-                </div>
-
-                {/* Name + Price */}
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                    <div style={{ width: 40, height: 40, borderRadius: 11, background: 'rgba(0,100,255,0.28)', border: '1px solid rgba(0,180,255,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>🛡️</div>
-                    <h3 style={{ color: '#fff', fontSize: 17, fontWeight: 700, margin: 0 }}>{plan.name}</h3>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, flexWrap: 'wrap' }}>
-                    {plan.original && <span style={{ textDecoration: 'line-through', color: 'rgba(160,200,255,0.38)', fontSize: 14 }}>{plan.original}</span>}
-                    <span style={{ fontSize: 38, fontWeight: 900, color: '#fff', fontFamily: 'Outfit,monospace', lineHeight: 1 }}>{plan.price}</span>
-                    <span style={{ color: 'rgba(160,200,255,0.6)', fontSize: 12 }}>{plan.period}</span>
-                  </div>
-                  {plan.saving && (
-                    <div style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.3)', borderRadius: 12, padding: '4px 11px', color: '#fbbf24', fontSize: 11, fontWeight: 700 }}>
-                      ✨ {plan.saving}
-                    </div>
-                  )}
-                </div>
-
-                {/* Features */}
-                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 9 }}>
-                  {plan.features.map((f, fi) => (
-                    <li key={fi} style={{ display: 'flex', alignItems: 'center', gap: 9, color: 'rgba(200,225,255,0.82)', fontSize: 12.5 }}>
-                      <span style={{ color: '#00c8ff', fontSize: 14, flexShrink: 0 }}>✓</span>{f}
-                    </li>
-                  ))}
-                </ul>
-
-                {/* CTA */}
-                {pos === 0 && (
-                  <button onClick={() => onGoToApp(plan.id)} style={{ marginTop: 'auto', padding: '13px 0', borderRadius: 12, background: plan.isPrimary ? '#fff' : 'linear-gradient(135deg,#0055ee,#0033aa)', border: plan.isPrimary ? 'none' : '1px solid rgba(0,150,255,0.35)', color: plan.isPrimary ? '#0033aa' : '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', boxShadow: plan.isPrimary ? '0 4px 20px rgba(255,255,255,0.18)' : '0 4px 14px rgba(0,80,220,0.28)', fontFamily: 'Cairo,sans-serif' }}>
-                    {plan.btnText}
-                  </button>
-                )}
-                {pos !== 0 && (
-                  <div style={{ marginTop: 'auto', padding: '13px 0', borderRadius: 12, background: 'rgba(0,40,120,0.4)', border: '1px solid rgba(0,100,200,0.2)', color: 'rgba(160,200,255,0.5)', fontWeight: 600, fontSize: 12, textAlign: 'center', fontFamily: 'Cairo,sans-serif' }}>
-                    اضغط للعرض
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Arrow Buttons */}
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 32 }}>
-        <button onClick={prev} style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(0,60,180,0.4)', border: '1px solid rgba(0,140,255,0.35)', color: '#00c8ff', fontWeight: 700, fontSize: 20, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}>→</button>
-        <button onClick={next} style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(0,60,180,0.4)', border: '1px solid rgba(0,140,255,0.35)', color: '#00c8ff', fontWeight: 700, fontSize: 20, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}>←</button>
+          <div className="pt-4 border-t border-white/10 grid grid-cols-3 gap-2">
+            {tiles.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onSelectTile(t.id)}
+                className={`px-2.5 py-2 rounded-lg font-mono text-[11px] border transition-colors cursor-pointer truncate ${
+                  t.id === activeTile.id
+                    ? 'bg-white text-[#060709] border-white font-bold'
+                    : 'bg-white/[0.03] text-[#767c89] border-white/10 hover:text-white'
+                }`}
+              >
+                {t.title}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
-}
+};
 
-// ── Mobile Drawer ─────────────────────────────────────
-function MobileMenu({ open, onClose, goToApp, goToFeatures, goToPricing }) {
+/* -------------------------------------------------------------------------- */
+/* Interactive Modal (Demo Video OR Workflow Simulation)                      */
+/* -------------------------------------------------------------------------- */
+const ModalDialog = ({ open, onClose, title, children }) => {
+  if (!open) return null;
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <motion.div key="ov" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,4,18,0.78)', zIndex: 200, backdropFilter: 'blur(5px)' }} />
-          <motion.div key="dr" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 22, stiffness: 180 }}
-            style={{ position: 'fixed', top: 0, right: 0, width: 280, height: '100%', background: 'linear-gradient(160deg,#030f28,#061530)', borderLeft: '1px solid rgba(0,100,220,0.25)', zIndex: 201, display: 'flex', flexDirection: 'column', padding: '28px 24px', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 28 }}>
-              <img src="logo.png" alt="AutoTele" style={{ height: 48, objectFit: 'contain', filter: 'drop-shadow(0 0 10px rgba(0,200,255,0.85)) brightness(1.4)' }} />
-              <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'rgba(160,200,255,0.8)', fontSize: 24, cursor: 'pointer' }}>✕</button>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="w-full max-w-3xl rounded-2xl border border-white/15 bg-[#0c0d10] shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <span className="font-heading text-sm sm:text-base font-bold text-white">{title}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="p-1.5 rounded-lg border border-white/10 text-[#b4b9c4] hover:text-white hover:bg-white/5 cursor-pointer"
+          >
+            <Icons.Close className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-5 sm:p-6">{children}</div>
+      </div>
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* Main Bilingual Awwwards Landing App                                        */
+/* -------------------------------------------------------------------------- */
+const AutoTeleAwwwardsLanding = () => {
+  const [lang, setLang] = useState('ar');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeOldStep, setActiveOldStep] = useState(0);
+  const [oldWayProgress, setOldWayProgress] = useState(0);
+  const [activeIsoTile, setActiveIsoTile] = useState('core');
+  const [openFaq, setOpenFaq] = useState(0);
+  const [demoModalOpen, setDemoModalOpen] = useState(false);
+  const [simWorkflow, setSimWorkflow] = useState(null);
+
+  const rootRef = useRef(null);
+  const lenisRef = useRef(null);
+
+  const t = COPY[lang];
+  const isRtl = lang === 'ar';
+
+  /* Sync <html> dir, lang, and title cleanly when toggling AR <-> EN */
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
+    document.title = t.pageTitle;
+  }, [lang, isRtl, t.pageTitle]);
+
+  /* Lenis Smooth Scroll Initialization (once) */
+  useEffect(() => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || typeof window.Lenis === 'undefined' || typeof window.gsap === 'undefined') {
+      return undefined;
+    }
+
+    const gsap = window.gsap;
+    const ScrollTrigger = window.ScrollTrigger;
+    gsap.registerPlugin(ScrollTrigger);
+
+    const lenis = new window.Lenis({
+      lerp: 0.085,
+      smoothWheel: true,
+      wheelMultiplier: 0.95,
+    });
+    lenisRef.current = lenis;
+
+    const onScroll = () => ScrollTrigger.update();
+    lenis.on('scroll', onScroll);
+
+    const tickerFn = (time) => {
+      lenis.raf(time * 1000);
+    };
+    gsap.ticker.add(tickerFn);
+    gsap.ticker.lagSmoothing(0);
+
+    return () => {
+      lenis.off('scroll', onScroll);
+      gsap.ticker.remove(tickerFn);
+      lenis.destroy();
+      lenisRef.current = null;
+    };
+  }, []);
+
+  /* GSAP + ScrollTrigger Motion Choreography (Parallax, Counters, Pinned Old Way) */
+  useEffect(() => {
+    if (typeof window.gsap === 'undefined' || typeof window.ScrollTrigger === 'undefined') {
+      return undefined;
+    }
+    const gsap = window.gsap;
+    const ScrollTrigger = window.ScrollTrigger;
+    gsap.registerPlugin(ScrollTrigger);
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ctx = gsap.context(() => {
+      /* 1. Hero Entrance Stagger */
+      if (!reduceMotion) {
+        gsap.from('[data-hero-anim]', {
+          y: 28,
+          autoAlpha: 0,
+          duration: 0.9,
+          ease: 'power4.out',
+          stagger: 0.08,
+          clearProps: 'transform,opacity,visibility',
+        });
+      }
+
+      /* 2. Hero Parallax Horizon Dunes & Scroll Scrub */
+      if (!reduceMotion) {
+        gsap.to('[data-hero-dunes]', {
+          yPercent: -22,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '[data-hero-section]',
+            start: 'top top',
+            end: 'bottom top',
+            scrub: 0.9,
+          },
+        });
+
+        gsap.to('[data-hero-emblem]', {
+          yPercent: 24,
+          scale: 0.9,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '[data-hero-section]',
+            start: 'top top',
+            end: 'bottom top',
+            scrub: 0.9,
+          },
+        });
+      }
+
+      /* 3. Parallax Depth Layers across sections */
+      if (!reduceMotion) {
+        gsap.utils.toArray('[data-parallax-layer]').forEach((layer) => {
+          const speed = Number(layer.getAttribute('data-parallax-speed') || 0.14);
+          const parent = layer.closest('[data-parallax-section]') || layer;
+          gsap.to(layer, {
+            y: () => -window.innerHeight * speed,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: parent,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 1.1,
+              invalidateOnRefresh: true,
+            },
+          });
+        });
+      }
+
+      /* 4. Smooth Section Reveals */
+      if (!reduceMotion) {
+        gsap.utils.toArray('[data-reveal]').forEach((el) => {
+          gsap.fromTo(
+            el,
+            { y: 34, autoAlpha: 0 },
+            {
+              y: 0,
+              autoAlpha: 1,
+              duration: 0.85,
+              ease: 'power3.out',
+              once: true,
+              scrollTrigger: {
+                trigger: el,
+                start: 'top 86%',
+                once: true,
+              },
+            }
+          );
+        });
+      }
+
+      /* 5. Count-Up Numbers in About Section */
+      gsap.utils.toArray('[data-count-to]').forEach((el) => {
+        const target = Number(el.getAttribute('data-count-to'));
+        const decimals = Number(el.getAttribute('data-count-decimals') || 0);
+        const obj = { val: 0 };
+        ScrollTrigger.create({
+          trigger: el,
+          start: 'top 88%',
+          once: true,
+          onEnter: () => {
+            gsap.to(obj, {
+              val: target,
+              duration: 1.4,
+              ease: 'power3.out',
+              onUpdate: () => {
+                el.textContent = decimals > 0 ? obj.val.toFixed(decimals) : Math.round(obj.val).toString();
+              },
+            });
+          },
+        });
+      });
+
+      /* 6. THE OLD WAY — Pinned Scroll-Jacking Story Scene (Desktop >= 1024px) */
+      const mm = gsap.matchMedia();
+      mm.add('(min-width: 1024px)', () => {
+        ScrollTrigger.create({
+          trigger: '[data-old-way-pin]',
+          start: 'top top',
+          end: '+=1800',
+          pin: true,
+          scrub: 0.6,
+          anticipatePin: 1,
+          invalidateOnRefresh: true,
+          onUpdate: (self) => {
+            const p = self.progress;
+            setOldWayProgress(p);
+            const idx = Math.min(3, Math.floor(p * 3.999));
+            setActiveOldStep((prev) => (prev === idx ? prev : idx));
+          },
+        });
+      });
+    }, rootRef);
+
+    const refreshId = setTimeout(() => {
+      ScrollTrigger.refresh();
+    }, 120);
+
+    return () => {
+      clearTimeout(refreshId);
+      ctx.revert();
+    };
+  }, [lang]);
+
+  const toggleLanguage = () => {
+    setLang((prev) => (prev === 'ar' ? 'en' : 'ar'));
+  };
+
+  const scrollToSection = (id) => {
+    setMobileMenuOpen(false);
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(el, { offset: -20 });
+    } else {
+      el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const activeOldItem = t.oldWay.steps[activeOldStep] || t.oldWay.steps[0];
+
+  return (
+    <div ref={rootRef} className="min-h-screen bg-[#060709] text-[#f4f5f7] relative">
+      {/* 1. Floating Pill Navigation Bar (Detached Island Style) */}
+      <header className="fixed top-4 inset-x-0 z-50 px-4 sm:px-6 pointer-events-none">
+        <div className="max-w-5xl mx-auto h-12 sm:h-14 px-3 sm:px-5 rounded-full border border-white/15 bg-[#0c0d10]/75 backdrop-blur-xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] flex items-center justify-between gap-3 pointer-events-auto">
+          {/* Brand Logo */}
+          <a href="#" className="flex items-center gap-2.5 shrink-0">
+            <div className="w-7 h-7 rounded-full bg-white/10 border border-white/15 p-1 flex items-center justify-center">
+              <img src="logo.png" alt="AutoTele" className="w-full h-full object-contain" />
             </div>
+            <span className="font-heading font-extrabold text-sm sm:text-base tracking-tight text-white">
+              AutoTele
+            </span>
+          </a>
+
+          {/* Desktop Links */}
+          <nav className="hidden lg:flex items-center gap-5 text-xs font-medium text-[#b4b9c4]">
+            <button type="button" onClick={() => scrollToSection('about')} className="hover:text-white transition-colors cursor-pointer">
+              {t.nav.about}
+            </button>
+            <button type="button" onClick={() => scrollToSection('old-way')} className="hover:text-white transition-colors cursor-pointer">
+              {t.nav.oldWay}
+            </button>
+            <button type="button" onClick={() => scrollToSection('isometric')} className="hover:text-white transition-colors cursor-pointer">
+              {t.nav.stack}
+            </button>
+            <button type="button" onClick={() => scrollToSection('workflows')} className="hover:text-white transition-colors cursor-pointer">
+              {t.nav.workflows}
+            </button>
+            <button type="button" onClick={() => scrollToSection('pricing')} className="hover:text-white transition-colors cursor-pointer">
+              {t.nav.pricing}
+            </button>
+            <button type="button" onClick={() => scrollToSection('faq')} className="hover:text-white transition-colors cursor-pointer">
+              {t.nav.faq}
+            </button>
+          </nav>
+
+          {/* Actions: Lang Switch + Login + Primary Pill CTA */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              aria-label="Switch language"
+              data-testid="lang-toggle"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] text-[11px] font-mono text-[#f4f5f7] transition-colors cursor-pointer"
+            >
+              <Icons.Globe className="w-3.5 h-3.5 text-[#b4b9c4]" />
+              <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => goToApp()}
+              className="hidden sm:inline-flex px-3 py-1.5 text-xs font-medium text-[#b4b9c4] hover:text-white transition-colors cursor-pointer"
+            >
+              {t.nav.login}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => goToApp('trial')}
+              className="pill-white px-4 py-1.5 text-xs cursor-pointer"
+            >
+              {t.nav.cta}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Menu"
+              className="lg:hidden p-1.5 rounded-full border border-white/15 bg-white/5 text-white cursor-pointer"
+            >
+              {mobileMenuOpen ? <Icons.Close className="w-4 h-4" /> : <Icons.Menu className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Dropdown Drawer */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden max-w-5xl mx-auto mt-2 rounded-2xl border border-white/15 bg-[#0c0d10]/95 backdrop-blur-xl p-4 space-y-2 pointer-events-auto shadow-2xl">
             {[
-              { label: 'الرئيسية', action: () => { window.scrollTo({ top: 0, behavior: 'smooth' }); onClose(); } },
-              { label: 'المميزات', action: () => { goToFeatures(); onClose(); } },
-              { label: 'خطط الأسعار', action: () => { goToPricing(); onClose(); } },
-            ].map(item => (
-              <button key={item.label} onClick={item.action}
-                style={{ width: '100%', padding: '15px 18px', background: 'rgba(0,40,130,0.3)', border: '1px solid rgba(0,100,200,0.2)', borderRadius: 12, color: '#fff', fontWeight: 600, fontSize: 15, cursor: 'pointer', textAlign: 'right', fontFamily: 'Cairo,sans-serif' }}>
+              { id: 'about', label: t.nav.about },
+              { id: 'old-way', label: t.nav.oldWay },
+              { id: 'isometric', label: t.nav.stack },
+              { id: 'workflows', label: t.nav.workflows },
+              { id: 'pricing', label: t.nav.pricing },
+              { id: 'faq', label: t.nav.faq },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                className="w-full text-start px-3 py-2 rounded-xl text-sm text-[#b4b9c4] hover:bg-white/5 hover:text-white cursor-pointer"
+              >
                 {item.label}
               </button>
             ))}
-            <button onClick={() => { goToApp(); onClose(); }}
-              style={{ marginTop: 16, width: '100%', padding: '15px 18px', background: 'linear-gradient(135deg,#0055ee,#0033aa)', border: 'none', borderRadius: 12, color: '#fff', fontWeight: 700, fontSize: 15, cursor: 'pointer', fontFamily: 'Cairo,sans-serif', boxShadow: '0 0 25px rgba(0,100,255,0.4)' }}>
-              تسجيل الدخول
-            </button>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
-  );
-}
-
-// ── What You Get Inside Section ───────────────────────
-function CommandShowcaseCard({ cmd, title, desc, icon, isMobile }) {
-  const [hov, setHov] = useState(false);
-  return (
-    <div
-      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
-      style={{
-        background: hov ? 'linear-gradient(135deg,rgba(0,110,255,0.18),rgba(0,30,120,0.22))' : 'linear-gradient(135deg,rgba(0,35,110,0.12),rgba(1,10,38,0.4))',
-        border: hov ? '1px solid rgba(0,210,255,0.6)' : '1px solid rgba(0,120,220,0.22)',
-        borderRadius: 20, padding: '24px 20px', transition: 'all 0.3s',
-        boxShadow: hov ? '0 0 35px rgba(0,180,255,0.25), inset 0 0 15px rgba(0,180,255,0.05)' : 'none',
-        display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'right', position: 'relative', overflow: 'hidden',
-        height: '100%',
-        boxSizing: 'border-box'
-      }}
-    >
-      <div style={{ position: 'absolute', top: 0, right: 0, width: 60, height: 60, background: 'radial-gradient(circle, rgba(0,200,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-        <div style={{ width: 44, height: 44, borderRadius: 10, background: 'rgba(0,100,255,0.18)', border: '1px solid rgba(0,180,255,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>{icon}</div>
-        <span style={{ fontFamily: 'monospace', fontSize: 11, fontWeight: 700, color: '#00c8ff', background: 'rgba(0,200,255,0.12)', border: '1px solid rgba(0,200,255,0.25)', padding: '3px 10px', borderRadius: 6, letterSpacing: 0.5 }}>{cmd}</span>
-      </div>
-      <h3 style={{ color: '#fff', fontSize: 15, fontWeight: 800, margin: 0, fontFamily: 'Cairo,sans-serif' }}>{title}</h3>
-      <p style={{ color: 'rgba(175,205,255,0.74)', fontSize: 12.5, margin: 0, lineHeight: 1.65, fontFamily: 'Cairo,sans-serif' }}>{desc}</p>
-    </div>
-  );
-}
-
-function WhatYouGetInside({ isMobile }) {
-  const commands = [
-    { cmd: '.يلا', title: 'أمر التبادل السحابي التلقائي', desc: 'أطلق موجات النشر التبادلي السحابي فوراً أو بجدولة مؤجلة. ينسق النشر بين قنواتك بشكل ثنائي متكافئ لمنع الحظر ورفع التفاعل.', icon: '🔄' },
-    { cmd: '.حملة', title: 'الحملات الفردية ودمج الروابط', desc: 'انشر إعلاناً ترويجياً واحداً أو عدة روابط ترويجية مدمجة دفعة واحدة في أكثر من 100 قناة وجروب بضغطة زر وبثوانٍ معدودة.', icon: '📢' },
-    { cmd: '.حملات', title: 'نشر مجلدات تليجرام المجمعة', desc: 'استهدف قنوات مجلد "حملات" بالكامل ونشر الإعلانات بداخلها بفواصل زمنية مرنة لحماية الحساب من قيود السبام تلقائياً.', icon: '📁' },
-    { cmd: '.مسح', title: 'ممحاة الإعلانات الذكية', desc: 'نظف قنواتك من إعلانات التبادل المنتهية فوراً. يمسح الإعلانات والملصقات القديمة بدقة ويحافظ على جاذبية محتوى قناتك.', icon: '🧹' },
-    { cmd: '.اولويات', title: 'فرز القنوات حسب المشاهدات', desc: 'يصنف قنواتك وجروباتك تلقائياً ويعرضها مرتبة بناءً على عدد المشاهدات الحية وعدد الأعضاء لتحديد قنواتك الأكثر فاعلية بلمحة.', icon: '📊' },
-    { cmd: '.المهام', title: 'مراقبة طابور النشر المجدول', desc: 'يعرض لك المهام القائمة والمستقبلية المجدولة من الموقع أو عبر تليجرام، مع تتبع حالة التبادل والعداد التنازلي التفاعلي المباشر.', icon: '⏳' },
-    { cmd: '.تحديث', title: 'مزامنة المجلدات والكاش لحظياً', desc: 'تحديث فوري لقائمة قنواتك والجروبات ومجلدات الاستثناء والحظر الرسمية في تليجرام لمزامنتها سحابياً وتعديلها بالريديس.', icon: '🔄' },
-    { cmd: '.تثبيت', title: 'توجيه الأعضاء والتثبيت التلقائي', desc: 'نشر منشور ترويجي مخصص وتثبيته في أعلى القنوات الحاضنة لتوجيه حركة الزوار والأعضاء الجدد نحو قناتك المستهدفة بكفاءة.', icon: '📌' },
-  ];
-
-  const marqueeCommands = [...commands, ...commands];
-
-  return (
-    <section style={{ position: 'relative', zIndex: 1, padding: '80px 0', borderTop: '1px solid rgba(0,80,180,0.18)', overflow: 'hidden' }}>
-      <style>{`
-        @keyframes marquee-scroll {
-          0% { transform: translate3d(0, 0, 0); }
-          100% { transform: translate3d(-50%, 0, 0); }
-        }
-        .marquee-container {
-          position: relative;
-          width: 100%;
-          overflow: hidden;
-          padding: 20px 0;
-          direction: ltr;
-        }
-        .marquee-track {
-          display: flex;
-          gap: 20px;
-          width: max-content;
-          animation: marquee-scroll 35s linear infinite;
-        }
-        .marquee-track:hover {
-          animation-play-state: paused;
-        }
-        .marquee-overlay-left {
-          position: absolute;
-          top: 0;
-          left: 0;
-          bottom: 0;
-          width: 150px;
-          background: linear-gradient(to right, #020d1f 15%, transparent);
-          z-index: 5;
-          pointer-events: none;
-        }
-        .marquee-overlay-right {
-          position: absolute;
-          top: 0;
-          right: 0;
-          bottom: 0;
-          width: 150px;
-          background: linear-gradient(to left, #020d1f 15%, transparent);
-          z-index: 5;
-          pointer-events: none;
-        }
-        @media (max-width: 768px) {
-          .marquee-overlay-left { width: 50px; }
-          .marquee-overlay-right { width: 50px; }
-          .marquee-track {
-            animation: marquee-scroll 25s linear infinite;
-          }
-        }
-      `}</style>
-
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 20px' }}>
-        <div style={{ textAlign: 'center', marginBottom: 36 }}>
-          <div style={{ display: 'inline-block', background: 'rgba(0,60,200,0.22)', border: '1px solid rgba(0,150,255,0.32)', padding: '7px 18px', borderRadius: 30, color: '#00c8ff', fontSize: 12, fontWeight: 700, letterSpacing: 2, marginBottom: 18, fontFamily: 'Cairo,sans-serif' }}>
-            📦 ماذا ستجد في الداخل؟ (What You Get)
-          </div>
-          <h2 style={{ fontSize: isMobile ? 24 : 38, fontWeight: 800, margin: '0 0 14px', lineHeight: 1.3, fontFamily: 'Cairo,sans-serif' }}>
-            لوحة تحكم كاملة في جيبك عبر رسائل تليجرام المحفوظة
-          </h2>
-          <p style={{ color: 'rgba(160,200,255,0.68)', maxWidth: 680, margin: '0 auto', fontSize: 14, lineHeight: 1.8, fontFamily: 'Cairo,sans-serif' }}>
-            بدلاً من الواجهات المعقدة، يوفر لك AutoTele محرك أوامر ذكي وتفاعلي للتحكم بجميع قنواتك مباشرة من هاتفك، مع حزمة متكاملة تلبي احتياجاتك.
-          </p>
-        </div>
-      </div>
-
-      <div className="marquee-container">
-        <div className="marquee-overlay-left" />
-        <div className="marquee-overlay-right" />
-        <div className="marquee-track">
-          {marqueeCommands.map((c, idx) => (
-            <div key={idx} style={{ width: isMobile ? '280px' : '340px', flexShrink: 0 }}>
-              <CommandShowcaseCard cmd={c.cmd} title={c.title} desc={c.desc} icon={c.icon} isMobile={isMobile} />
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function DemoVideoSection({ isMobile }) {
-  const [isPlaying, setIsPlaying] = React.useState(false);
-  const cropTop = isMobile ? 44 : 60;
-  
-  return (
-    <section id="demo-section" style={{ position: 'relative', zIndex: 1, padding: isMobile ? '60px 20px' : '100px 20px', borderTop: '1px solid rgba(0,80,180,0.18)', background: 'linear-gradient(180deg,#020d1f 0%,rgba(0,18,72,0.15) 100%)' }}>
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: '0 20px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isMobile ? 40 : 60, alignItems: 'center' }}>
-          
-          {/* Right Side: Text & Promo Content */}
-          <motion.div 
-            initial={{ opacity: 0, x: isMobile ? 0 : -35, y: isMobile ? 20 : 0 }} 
-            whileInView={{ opacity: 1, x: 0, y: 0 }} 
-            viewport={{ once: true }} 
-            transition={{ duration: 0.6 }}
-            style={{ display: 'flex', flexDirection: 'column', gap: 20, textAlign: 'right' }}
-          >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(0,60,200,0.22)', border: '1px solid rgba(0,150,255,0.32)', padding: '7px 18px', borderRadius: 30, color: '#00c8ff', fontSize: 12, fontWeight: 700, alignSelf: 'flex-start' }}>
-              🎥 عرض توضيحي للمشروع
-            </div>
-            <h2 style={{ fontSize: isMobile ? 26 : 38, fontWeight: 900, lineHeight: 1.3, margin: 0, fontFamily: 'Cairo,sans-serif' }}>
-              اترك موبايلك وحافظ على وقتك معنا ⏱️
-            </h2>
-            <p style={{ color: 'rgba(160,200,255,0.78)', fontSize: 14, lineHeight: 1.8, margin: 0, fontFamily: 'Cairo,sans-serif' }}>
-              شاهد هذا العرض التوضيحي السريع لترى كيف يقوم المحرك السحابي الذكي AutoTele بإدارة وتنسيق ونشر حملات التبادل الإعلاني وقنوات تليجرام تلقائياً بالكامل بالنيابة عنك دون تدخل يدوي، لتتفرغ تماماً لما يهمك!
-            </p>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10 }}>
-              {[
-                { title: 'وفر وقتك بالكامل:', desc: 'لا داعي للبقاء متيقظاً طوال اليوم لنشر وحذف الإعلانات يدوياً.' },
-                { title: 'أتمتة ذكية ومجدولة:', desc: 'البوت ينفذ المهام بذكاء وسرعة فائقة من السيرفر مباشرة.' },
-                { title: 'أمان كامل ضد الحظر:', desc: 'فواصل زمنية ذكية وملصقات مخصصة لتفادي قيود تليجرام.' }
-              ].map((item, i) => (
-                <div key={i} style={{ display: 'flex', gap: 12, background: 'rgba(0,40,140,0.12)', border: '1px solid rgba(0,100,255,0.12)', borderRadius: 12, padding: '14px 18px', textAlign: 'right' }}>
-                  <div style={{ fontSize: 20, flexShrink: 0 }}>✨</div>
-                  <div>
-                    <h4 style={{ color: '#fff', fontSize: 14, fontWeight: 700, margin: '0 0 4px', fontFamily: 'Cairo,sans-serif' }}>{item.title}</h4>
-                    <p style={{ color: 'rgba(160,200,255,0.65)', fontSize: 12, margin: 0, lineHeight: 1.5, fontFamily: 'Cairo,sans-serif' }}>{item.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-
-          {/* Left Side: Premium Video Player Card */}
-          <div style={{ width: '100%', maxWidth: isMobile ? '550px' : 'none', margin: '0 auto' }}>
-            <motion.div 
-              initial={{ opacity: 0, x: isMobile ? 0 : 35, y: isMobile ? 20 : 0 }} 
-              whileInView={{ opacity: 1, x: 0, y: 0 }} 
-              viewport={{ once: true }} 
-              transition={{ duration: 0.6, delay: 0.15 }}
-              style={{ position: 'relative', width: '100%', borderRadius: 24, overflow: 'hidden', border: '1.5px solid rgba(0,140,255,0.45)', boxShadow: '0 0 40px rgba(0,100,255,0.25)', background: '#000' }}
+            <button
+              type="button"
+              onClick={() => goToApp()}
+              className="w-full py-2.5 rounded-full border border-white/15 bg-white/5 text-xs font-semibold text-white cursor-pointer"
             >
-              <div style={{ width: '100%', paddingTop: '56.25%', position: 'relative', overflow: 'hidden' }}>
-                {!isPlaying ? (
-                  // Thumbnail / Play Trigger View
-                  <div 
-                    onClick={() => setIsPlaying(true)}
-                    style={{ position: 'absolute', inset: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'radial-gradient(circle at center, rgba(9,24,64,0.6) 0%, rgba(2,13,31,0.95) 100%)' }}
-                  >
-                    {/* Glowing Play Button */}
-                    <motion.div 
-                      animate={{ scale: [1, 1.1, 1] }} 
-                      transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-                      style={{ width: 80, height: 80, borderRadius: '50%', background: 'linear-gradient(135deg,#00c8ff,#0066ff)', border: '2px solid rgba(255,255,255,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 30px rgba(0,180,255,0.6)', zIndex: 10 }}
-                    >
-                      <svg viewBox="0 0 24 24" width="36" height="36" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
-                    </motion.div>
-                    
-                    {/* Decorative Logo / Graphics behind Play */}
-                    <div style={{ position: 'absolute', top: '20px', left: '20px', display: 'flex', alignItems: 'center', gap: 8, opacity: 0.8 }}>
-                      <img src="logo.png" alt="AutoTele Logo" style={{ width: 32, height: 32, objectFit: 'contain' }} />
-                      <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1, fontFamily: 'Cairo,sans-serif' }}>عرض مشروع AUTOTELE</span>
-                    </div>
-                  </div>
-                ) : (
-                  // Embedded YouTube Video Player Iframe with cropping wrapper
-                  <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'hidden' }}>
-                    <iframe 
-                      style={{ position: 'absolute', top: `-${cropTop}px`, left: 0, width: '100%', height: `calc(100% + ${cropTop}px)`, border: 'none' }}
-                      src="https://www.youtube.com/embed/6AgFaRE3T8M?autoplay=1&rel=0&showinfo=0&controls=1&modestbranding=1&iv_load_policy=3" 
-                      title="AutoTele Demo Video" 
-                      frameBorder="0" 
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
-                      allowFullScreen
-                    ></iframe>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </div>
-
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// ── MAIN ──────────────────────────────────────────────
-function AutoTeleLanding() {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 900);
-
-  useEffect(() => {
-    const loader = document.getElementById('loading-screen');
-    if (loader && window.triggerOpen) {
-      setTimeout(() => {
-        window.triggerOpen();
-      }, 1000);
-    } else if (loader) {
-      loader.style.opacity = '0';
-      setTimeout(() => loader.style.display = 'none', 500);
-    }
-    const r = () => setIsMobile(window.innerWidth < 900);
-    window.addEventListener('resize', r);
-    return () => window.removeEventListener('resize', r);
-  }, []);
-
-  const goToApp      = (planKey) => {
-    if (planKey) {
-      window.location.href = `app.html?plan=${planKey}`;
-    } else {
-      window.location.href = 'app.html';
-    }
-  };
-  const goToPricing  = () => document.getElementById('pricing-section')?.scrollIntoView({ behavior: 'smooth' });
-  const goToFeatures = () => document.getElementById('features-section')?.scrollIntoView({ behavior: 'smooth' });
-
-  const lnk = { color: 'rgba(180,210,255,0.85)', fontSize: 14, fontWeight: 600, textDecoration: 'none', cursor: 'pointer' };
-
-  return (
-    <div style={{ minHeight: '100vh', background: '#020d1f', color: '#fff', fontFamily: "'Cairo','Tajawal',sans-serif", overflowX: 'hidden', position: 'relative' }}>
-
-      {/* Global glows */}
-      <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
-        <div style={{ position: 'absolute', top: '-10%', left: '50%', transform: 'translateX(-50%)', width: '80vw', height: '60vh', background: 'radial-gradient(ellipse at center,rgba(0,60,200,0.2) 0%,transparent 70%)', borderRadius: '50%' }} />
-        <div style={{ position: 'absolute', bottom: '10%', right: 0, width: '50vw', height: '50vh', background: 'radial-gradient(ellipse at right,rgba(0,40,160,0.16) 0%,transparent 70%)' }} />
-      </div>
-
-      <MobileMenu open={menuOpen} onClose={() => setMenuOpen(false)} goToApp={goToApp} goToFeatures={goToFeatures} goToPricing={goToPricing} />
-
-      {/* ── NAVBAR ── */}
-      <header style={{ position: 'sticky', top: 0, zIndex: 100, background: 'rgba(2,13,31,0.9)', backdropFilter: 'blur(22px)', borderBottom: '1px solid rgba(0,100,200,0.18)', boxShadow: '0 4px 28px rgba(0,50,200,0.1)' }}>
-        <div style={{ maxWidth: 1200, margin: '0 auto', padding: '0 20px', height: 72, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-
-          {/* ★ Logo — big & clear */}
-          <div onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ cursor: 'pointer', flexShrink: 0 }}>
-            <img src="logo.png" alt="AutoTele"
-              style={{
-                height: isMobile ? 52 : 64,
-                width: 'auto',
-                objectFit: 'contain',
-                filter: 'drop-shadow(0 0 16px rgba(0,210,255,1)) drop-shadow(0 0 32px rgba(0,120,255,0.6)) brightness(1.5)',
-                display: 'block',
-              }} />
-          </div>
-
-          {/* Desktop nav */}
-          {!isMobile && (
-            <nav style={{ display: 'flex', gap: 36, alignItems: 'center' }}>
-              <a href="#" style={lnk} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>الرئيسية</a>
-              <a href="#features-section" style={lnk} onClick={goToFeatures}>المميزات</a>
-              <a href="#pricing-section" style={lnk} onClick={goToPricing}>خطط الأسعار</a>
-            </nav>
-          )}
-
-          {isMobile ? (
-            <button onClick={() => setMenuOpen(true)}
-              style={{ background: 'rgba(0,60,180,0.35)', border: '1px solid rgba(0,140,255,0.35)', borderRadius: 10, padding: '10px 13px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 5 }}>
-              {[0, 1, 2].map(i => <span key={i} style={{ display: 'block', width: 22, height: 2, background: '#00c8ff', borderRadius: 2 }} />)}
+              {t.nav.login}
             </button>
-          ) : (
-            <button onClick={goToApp} style={{ padding: '10px 26px', borderRadius: 30, background: 'linear-gradient(135deg,#0055ee,#003dbb)', border: '1px solid rgba(0,180,255,0.45)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', boxShadow: '0 0 22px rgba(0,100,255,0.35)', letterSpacing: 0.5 }}>
-              تسجيل الدخول
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </header>
 
-      {/* ── HERO ── */}
-      <section style={{ position: 'relative', zIndex: 1, minHeight: '88vh', display: 'flex', alignItems: 'center', padding: '60px 20px 80px' }}>
-        <ParticleBg />
-        <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%', display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isMobile ? 48 : 60, alignItems: 'center' }}>
-          <motion.div initial={{ opacity: 0, x: -36 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.7 }}
-            style={{ display: 'flex', flexDirection: 'column', gap: 22, textAlign: 'right' }}>
-            <motion.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(0,60,200,0.24)', border: '1px solid rgba(0,150,255,0.33)', padding: '7px 16px', borderRadius: 30, alignSelf: 'flex-start', color: '#00c8ff', fontSize: 12, fontWeight: 700 }}>
-              🚀 الجيل الجديد من أتمتة التليجرام السحابية
-            </motion.div>
-            <motion.h1 initial={{ opacity: 0, y: 28 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-              style={{ fontSize: isMobile ? 28 : 50, fontWeight: 900, lineHeight: 1.25, margin: 0 }}>
-              إدارة وأتمتة{' '}
-              <span style={{ background: 'linear-gradient(135deg,#00c8ff,#0066ff)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>قنوات تليجرام</span>
-              <br />على مدار الساعة 24/7
-            </motion.h1>
-            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.35 }}
-              style={{ fontSize: 14, color: 'rgba(160,200,255,0.78)', lineHeight: 1.8, margin: 0 }}>
-              ضاعف نمو شبكتك ونسّق حملات التبادل الإعلاني والنشر التلقائي على مدار الساعة. محركنا الذكي ينشر الإعلانات ويمسحها تلقائياً.
-            </motion.p>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.42 }}
-              style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-              {['توفير 90%+ من وقتك بأتمتة كاملة', 'نشر متوازي لعشرات القنوات بضغطة واحدة', 'مسح تلقائي فور انتهاء مدة الإعلان'].map((t, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 20, height: 20, borderRadius: '50%', background: 'rgba(0,100,255,0.22)', border: '1px solid rgba(0,180,255,0.38)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00c8ff', fontSize: 10, flexShrink: 0 }}>✓</div>
-                  <span style={{ color: 'rgba(200,225,255,0.82)', fontSize: 13 }}>{t}</span>
+      <main>
+        {/* 2. MISTY HORIZON HERO WITH PARALLAX DUNES & SCULPTURAL KNOT */}
+        <section
+          data-hero-section
+          className="relative min-h-[100dvh] mist-hero-sky flex flex-col items-center justify-center overflow-hidden pt-24 pb-32 px-5 sm:px-8"
+        >
+          <div className="absolute inset-0 mist-clouds-overlay pointer-events-none" />
+          <div className="absolute inset-0 grain-layer pointer-events-none" />
+
+          {/* Centered Editorial Content */}
+          <div className="relative z-20 max-w-3xl mx-auto text-center space-y-6">
+            <div data-hero-anim>
+              <HeroSculpturalEmblem />
+            </div>
+
+            <div data-hero-anim>
+              <span className="inline-block font-mono text-[11px] tracking-[0.22em] uppercase text-[#d8dce3]/85">
+                {t.hero.eyebrow}
+              </span>
+            </div>
+
+            <h1
+              data-hero-anim
+              className={`font-heading text-3xl sm:text-5xl lg:text-[3.5rem] font-extrabold text-white tracking-tight ${
+                isRtl ? 'leading-[1.32]' : 'leading-[1.12]'
+              }`}
+            >
+              {t.hero.headlineLine1}
+              <span className="block text-[#d6dce5] mt-1">{t.hero.headlineLine2}</span>
+            </h1>
+
+            <p
+              data-hero-anim
+              className="text-sm sm:text-base text-[#d2d7df]/85 max-w-2xl mx-auto leading-relaxed"
+            >
+              {t.hero.subtitle}
+            </p>
+
+            <div
+              data-hero-anim
+              className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2"
+            >
+              <button
+                type="button"
+                onClick={() => goToApp('trial')}
+                className="pill-white w-full sm:w-auto px-7 py-3.5 text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>{t.hero.primaryCta}</span>
+                {isRtl ? <Icons.ArrowLeft className="w-4 h-4" /> : <Icons.ArrowRight className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDemoModalOpen(true)}
+                className="pill-glass w-full sm:w-auto px-6 py-3.5 text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Icons.Play className="w-3.5 h-3.5" />
+                <span>{t.hero.secondaryCta}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Parallax Dark Mountain / Dune Silhouette Transition */}
+          <div
+            data-hero-dunes
+            className="absolute inset-x-0 -bottom-6 h-56 sm:h-72 pointer-events-none z-10"
+          >
+            <svg viewBox="0 0 1440 320" preserveAspectRatio="none" className="w-full h-full">
+              <defs>
+                <linearGradient id="duneRidge" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#1b1e25" />
+                  <stop offset="45%" stopColor="#0b0c10" />
+                  <stop offset="100%" stopColor="#060709" />
+                </linearGradient>
+              </defs>
+              <path
+                fill="url(#duneRidge)"
+                d="M0,210 C220,108 420,104 680,184 C940,264 1160,106 1440,158 L1440,320 L0,320 Z"
+              />
+              <path
+                fill="none"
+                stroke="rgba(255,255,255,0.16)"
+                strokeWidth="1.5"
+                d="M0,210 C220,108 420,104 680,184 C940,264 1160,106 1440,158"
+              />
+              <path
+                fill="#060709"
+                d="M0,256 C320,175 560,252 880,198 C1120,156 1290,214 1440,202 L1440,320 L0,320 Z"
+              />
+            </svg>
+          </div>
+        </section>
+
+        {/* 3. ABOUT + HAIRLINE METRIC COUNTERS */}
+        <section id="about" className="relative bg-[#060709] py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-16" data-reveal>
+              <div className="lg:col-span-4">
+                <span className="font-mono text-[11px] tracking-[0.2em] text-[#767c89] uppercase">
+                  {t.about.eyebrow}
+                </span>
+              </div>
+              <div className="lg:col-span-8 space-y-6">
+                <h2
+                  className={`font-heading text-2xl sm:text-3xl lg:text-[2.35rem] font-bold text-white ${
+                    isRtl ? 'leading-[1.52]' : 'leading-[1.25]'
+                  }`}
+                >
+                  {t.about.statementPrefix}{' '}
+                  <span className="text-[#888f9c]">{t.about.statementMuted}</span>
+                </h2>
+                <p className="text-sm sm:text-base text-[#767c89] max-w-2xl leading-relaxed">
+                  {t.about.sub}
+                </p>
+              </div>
+            </div>
+
+            {/* Vertical Hairline-Separated Big Counters */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-10 lg:gap-12 pt-8" data-reveal>
+              {t.about.metrics.map((m) => (
+                <div
+                  key={m.label}
+                  className={`${isRtl ? 'border-r pr-6 text-right' : 'border-l pl-6 text-left'} border-white/15 space-y-2.5`}
+                >
+                  <div className="font-mono text-[11px] tracking-wider text-[#767c89] uppercase">
+                    {m.label}
+                  </div>
+                  <div className="font-heading text-4xl sm:text-5xl lg:text-[3.75rem] font-extrabold text-white tabular-nums leading-none">
+                    <span className="inline-flex items-baseline" dir="ltr">
+                      <span
+                        data-count-to={m.num}
+                        data-count-decimals={m.decimals || 0}
+                      >
+                        {m.num}
+                      </span>
+                      <span className="text-2xl sm:text-3xl font-normal text-[#888f9c] ml-1">
+                        {m.suffix}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#767c89] pt-1">{m.sub}</div>
                 </div>
               ))}
-            </motion.div>
-            <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.52 }}
-              style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <button onClick={() => goToApp('trial')} style={{ padding: '13px 30px', borderRadius: 30, background: 'linear-gradient(135deg,#0066ff,#003dbb)', border: 'none', color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer', boxShadow: '0 0 28px rgba(0,100,255,0.5)' }}>
-                ابدأ تجربتك المجانية ←
-              </button>
-              <button onClick={goToPricing} style={{ padding: '13px 26px', borderRadius: 30, background: 'transparent', border: '1.5px solid rgba(0,150,255,0.42)', color: '#00c8ff', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
-                عرض خطط الأسعار
-              </button>
-            </motion.div>
-          </motion.div>
-          <motion.div initial={{ opacity: 0, x: 36 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.7, delay: 0.2 }}>
-            <HeroGraphic />
-          </motion.div>
-        </div>
-      </section>
-
-      {/* ── STATS ── */}
-      <section style={{ position: 'relative', zIndex: 1, background: 'linear-gradient(180deg,rgba(0,28,95,0.38) 0%,rgba(0,14,52,0.48) 100%)', borderTop: '1px solid rgba(0,100,200,0.18)', borderBottom: '1px solid rgba(0,100,200,0.18)', padding: '48px 20px' }}>
-        <div style={{ maxWidth: 1100, margin: '0 auto', display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4,1fr)', gap: 18 }}>
-          <StatCard value="+1,200" label="قناة مؤتمتة" icon="📡" />
-          <StatCard value="+5M" label="إعلان منشور" icon="📢" />
-          <StatCard value="99.9%" label="معدل استقرار" icon="⚡" />
-          <StatCard value="+450" label="شبكة نشطة" icon="🌐" />
-        </div>
-      </section>
-
-      {/* ── FEATURES ── */}
-      <section id="features-section" style={{ position: 'relative', zIndex: 1, padding: '80px 20px' }}>
-        <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: 52 }}>
-            <motion.div initial={{ opacity: 0, y: 18 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-              style={{ display: 'inline-block', background: 'rgba(0,60,200,0.22)', border: '1px solid rgba(0,150,255,0.32)', padding: '7px 18px', borderRadius: 30, color: '#00c8ff', fontSize: 12, fontWeight: 700, letterSpacing: 2, marginBottom: 18, textTransform: 'uppercase' }}>
-              🛠️ أدوات متكاملة وقوية
-            </motion.div>
-            <motion.h2 initial={{ opacity: 0, y: 18 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.1 }}
-              style={{ fontSize: isMobile ? 24 : 38, fontWeight: 800, margin: '0 0 14px', lineHeight: 1.3 }}>
-              كفاءة وأمان لا مثيل لهما
-            </motion.h2>
+            </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2,1fr)', gap: 20 }}>
-            <FeatureCard delay={0} icon="🚀" title="موجات النشر المجدولة (.يلا)" desc="أطلق حملات التبادل التلقائي بين قنواتك. يعمل المحرك سحابياً دون تواجدك ويدير كل شيء بدقة متناهية." />
-            <FeatureCard delay={0.1} icon="🧹" title="المسح التلقائي الذكي" desc="يراقب الإعلانات المنشورة ويحذفها فور انتهاء مدتها، مما يبقي قنواتك نظيفة ومنظمة دائماً." />
-            <FeatureCard delay={0.2} icon="📁" title="دعم مجلدات تليجرام" desc="يزامن مجلداتك الرسمية (حملات، استثناء، حظر) تلقائياً. أضف قناة من هاتفك وتحدث البوت فوراً." />
-            <FeatureCard delay={0.3} icon="📊" title="سجلات أحداث مباشرة" desc="راقب نشاط المحرك لحظة بلحظة. احصل على كل سجلات النشر والمسح مباشرة من لوحة تحكمك." />
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <WhatYouGetInside isMobile={isMobile} />
-
-      <DemoVideoSection isMobile={isMobile} />
-
-      {/* ── PRICING 3D ── */}
-      <section id="pricing-section" style={{ position: 'relative', zIndex: 1, padding: '80px 20px', background: 'linear-gradient(180deg,rgba(0,18,72,0.3) 0%,rgba(0,9,36,0.4) 100%)', borderTop: '1px solid rgba(0,80,180,0.18)' }}>
-        <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: 48 }}>
-            <div style={{ display: 'inline-block', background: 'rgba(0,60,200,0.22)', border: '1px solid rgba(0,150,255,0.32)', padding: '7px 18px', borderRadius: 30, color: '#00c8ff', fontSize: 12, fontWeight: 700, letterSpacing: 2, marginBottom: 18 }}>💎 خطط مرنة وبسيطة</div>
-            <h2 style={{ fontSize: isMobile ? 24 : 38, fontWeight: 800, margin: '0 0 14px' }}>خطط الأسعار والعروض</h2>
-            <p style={{ color: 'rgba(160,200,255,0.68)', maxWidth: 480, margin: '0 auto', fontSize: 14 }}>
-              من التجربة المجانية إلى الباقة السنوية — اقلب بين الخطط يميناً وشمالاً.
-            </p>
-          </div>
-          <Pricing3DCarousel onGoToApp={goToApp} isMobile={isMobile} />
-        </div>
-      </section>
-
-      {/* ── CTA with VIDEO BACKGROUND ── */}
-      <section style={{ position: 'relative', zIndex: 1, overflow: 'hidden', padding: '100px 20px', textAlign: 'center' }}>
-        {/* Video Background */}
-        <video
-          autoPlay muted loop playsInline
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
-          onError={(e) => { e.target.style.display = 'none'; }}
+        {/* 4. THE OLD WAY — PINNED SCROLL-JACKING STORYTELLING SCENE */}
+        <section
+          id="old-way"
+          data-old-way-pin
+          className="relative min-h-[100dvh] bg-[#060709] border-t border-white/[0.06] py-20 lg:py-24 px-5 sm:px-8 flex flex-col justify-center overflow-hidden"
         >
-          <source src="hero.mp4" type="video/mp4" />
-          <source src="hero.webm" type="video/webm" />
-        </video>
+          <div className="max-w-6xl mx-auto w-full">
+            {/* Top Centered Heading */}
+            <div className="text-center max-w-2xl mx-auto mb-12 lg:mb-14 space-y-3">
+              <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
+                {t.oldWay.eyebrow}
+              </span>
+              <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+                {t.oldWay.headline}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#767c89]">{t.oldWay.sub}</p>
+            </div>
 
-        {/* Dark overlay on video */}
-        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(135deg,rgba(1,8,32,0.82) 0%,rgba(0,20,80,0.72) 50%,rgba(1,8,32,0.82) 100%)', zIndex: 1 }} />
+            {/* Split: Left/Start Steps + Right/End Rotating Orbital Dial */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+              {/* Step Cards */}
+              <div className="lg:col-span-7 space-y-3" data-testid="old-way-steps">
+                {t.oldWay.steps.map((step, idx) => {
+                  const isActive = idx === activeOldStep;
+                  return (
+                    <button
+                      key={step.code}
+                      type="button"
+                      onClick={() => setActiveOldStep(idx)}
+                      data-old-step={idx}
+                      className={`w-full text-start p-4 sm:p-5 rounded-xl border transition-all duration-300 cursor-pointer ${
+                        isActive
+                          ? 'bg-[#0e1015] border-white/25 shadow-[0_14px_40px_rgba(0,0,0,0.65)] scale-[1.01]'
+                          : 'bg-transparent border-white/[0.05] opacity-45 hover:opacity-80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3 mb-1.5">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`font-mono text-xs ${
+                              isActive ? 'text-[#57c1ff]' : 'text-[#767c89]'
+                            }`}
+                            dir="ltr"
+                          >
+                            {step.code}
+                          </span>
+                          <span className="font-heading text-sm sm:text-base font-bold text-white">
+                            {step.title}
+                          </span>
+                        </div>
+                        {isActive && (
+                          <span className="hidden sm:inline-block font-mono text-[10px] px-2.5 py-0.5 rounded-full bg-white/10 text-white">
+                            {step.nodeTag}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs sm:text-sm text-[#b4b9c4] leading-relaxed">
+                        {step.desc}
+                      </p>
+                      {isActive && (
+                        <div className="mt-3 pt-2.5 border-t border-white/10 text-[11px] font-mono text-[#57c1ff]">
+                          {step.statusLabel}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
 
-        {/* Glow overlay */}
-        <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%,-50%)', width: '70%', height: '100%', background: 'radial-gradient(ellipse at center,rgba(0,80,255,0.22) 0%,transparent 70%)', pointerEvents: 'none', zIndex: 2 }} />
+              {/* Rotating Dark Orbital Dial (Exact Reference Vibe) */}
+              <div className="lg:col-span-5 flex flex-col items-center justify-center">
+                <div className="relative w-72 h-72 sm:w-80 sm:h-80 rounded-full border border-white/10 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(12,13,16,0.95)_62%,#060709_100%)] flex items-center justify-center shadow-[0_30px_90px_rgba(0,0,0,0.9)]">
+                  {/* Subtle Dotted Orbit Ring */}
+                  <div className="absolute inset-4 rounded-full border border-dashed border-white/10 pointer-events-none" />
 
-        {/* Content */}
-        <motion.div initial={{ opacity: 0, y: 28 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          style={{ maxWidth: 680, margin: '0 auto', position: 'relative', zIndex: 3 }}>
-          <div style={{ display: 'inline-block', background: 'rgba(0,80,220,0.35)', border: '1px solid rgba(0,200,255,0.45)', padding: '7px 20px', borderRadius: 30, color: '#00c8ff', fontSize: 12, fontWeight: 700, letterSpacing: 2, marginBottom: 24 }}>🚀 انطلق معنا اليوم</div>
-          <h2 style={{ fontSize: isMobile ? 28 : 50, fontWeight: 900, lineHeight: 1.25, marginBottom: 20 }}>
-            هل أنت جاهز لتوفير وقتك<br />
-            <span style={{ background: 'linear-gradient(135deg,#00c8ff,#0066ff)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>ونمو قنواتك؟</span>
-          </h2>
-          <p style={{ color: 'rgba(200,225,255,0.8)', fontSize: 15, lineHeight: 1.8, marginBottom: 38 }}>
-            انضم إلى مئات المديرين وأصحاب القنوات الذين وثقوا في AutoTele. ابدأ تجربتك المجانية الآن دون أي التزامات.
-          </p>
-          <button onClick={() => goToApp('trial')}
-            style={{ padding: '16px 48px', borderRadius: 50, background: 'linear-gradient(135deg,#0066ff,#003dbb)', border: '1px solid rgba(0,200,255,0.45)', color: '#fff', fontWeight: 800, fontSize: 16, cursor: 'pointer', boxShadow: '0 0 60px rgba(0,100,255,0.65),0 0 100px rgba(0,60,200,0.3)' }}>
-            ابدأ تجربتك المجانية ←
-          </button>
-        </motion.div>
-      </section>
+                  {/* Rotating Orbit Arm */}
+                  <div
+                    className="absolute inset-0 transition-transform duration-700 ease-[cubic-bezier(0.32,0.72,0,1)]"
+                    style={{ transform: `rotate(${activeOldStep * 90}deg)` }}
+                  >
+                    {[0, 90, 180, 270].map((angle, idx) => {
+                      const active = idx === activeOldStep;
+                      return (
+                        <div
+                          key={angle}
+                          style={{
+                            transform: `rotate(${angle}deg) translateY(-136px) rotate(${-angle - activeOldStep * 90}deg)`,
+                          }}
+                          className={`absolute top-1/2 left-1/2 -ml-5 -mt-5 w-10 h-10 rounded-xl border flex items-center justify-center transition-all duration-300 ${
+                            active
+                              ? 'bg-white text-[#060709] border-white shadow-[0_0_24px_rgba(255,255,255,0.35)] scale-110'
+                              : 'bg-[#121419] text-[#767c89] border-white/15'
+                          }`}
+                        >
+                          <span className="font-mono text-[10px] font-bold">0{idx + 1}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-      {/* ── FOOTER ── */}
-      <footer style={{ position: 'relative', zIndex: 1, background: '#010a1a', borderTop: '1px solid rgba(0,80,180,0.22)', padding: '28px 20px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 14 }}>
-        <img src="logo.png" alt="AutoTele"
-          style={{ height: 46, width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 0 10px rgba(0,200,255,0.7)) brightness(1.35)', display: 'block' }} />
-        <p style={{ color: 'rgba(100,140,200,0.48)', fontSize: 11, fontFamily: 'monospace', margin: 0 }}>
-          © 2026 AUTOTELE — ALL RIGHTS RESERVED
-        </p>
+                  {/* Center Active Hub */}
+                  <div className="relative z-10 w-32 h-32 rounded-full bg-[#0b0c0f] border border-white/15 flex flex-col items-center justify-center text-center px-3 shadow-inner">
+                    <span className="font-mono text-[10px] text-[#767c89] uppercase">
+                      {t.oldWay.dialCenterLabel}
+                    </span>
+                    <span className="font-mono text-lg font-bold text-white mt-1" dir="ltr">
+                      {activeOldItem.code}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#57c1ff] mt-0.5">
+                      {activeOldItem.nodeTag}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Scrub Progress Indicator */}
+                <div className="w-48 mt-6 space-y-2">
+                  <div className="h-0.5 w-full bg-white/10 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-white transition-all duration-150"
+                      style={{ width: `${Math.max(12, Math.round(oldWayProgress * 100 || (activeOldStep + 1) * 25))}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between font-mono text-[10px] text-[#767c89]" dir="ltr">
+                    <span>01</span>
+                    <span>02</span>
+                    <span>03</span>
+                    <span>04</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 5. MEET AUTOTELE — ISOMETRIC FLOATING TILE ARCHITECTURE */}
+        <section id="isometric" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto">
+            <div className="text-center max-w-2xl mx-auto mb-14 space-y-3" data-reveal>
+              <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
+                {t.isometric.eyebrow}
+              </span>
+              <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+                {t.isometric.headline}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#767c89]">{t.isometric.hint}</p>
+            </div>
+
+            <IsometricStack
+              tiles={t.isometric.tiles}
+              activeTileId={activeIsoTile}
+              onSelectTile={setActiveIsoTile}
+            />
+          </div>
+        </section>
+
+        {/* 6. CORE MODULES — 2x2 CROSSHAIR ARCHITECTURAL GRID */}
+        <section className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto">
+            <div className="text-center max-w-2xl mx-auto mb-16 space-y-3" data-reveal>
+              <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
+                {t.modules.eyebrow}
+              </span>
+              <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+                {t.modules.headline}
+              </h2>
+            </div>
+
+            {/* 2x2 Crosshair Layout */}
+            <div className="relative grid grid-cols-1 md:grid-cols-2 border border-white/10 rounded-2xl overflow-hidden bg-[#090a0d]" data-reveal>
+              {/* Glowing Crosshair Center Dot */}
+              <div className="hidden md:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_20px_rgba(255,255,255,0.85)] z-20 pointer-events-none" />
+
+              {t.modules.items.map((mod, idx) => (
+                <div
+                  key={mod.id}
+                  onMouseMove={handleSpotlightMove}
+                  className={`arch-card border-0 rounded-none p-8 sm:p-10 flex flex-col justify-between gap-8 ${
+                    idx < 2 ? 'border-b border-white/10' : ''
+                  } ${idx % 2 === 0 ? (isRtl ? 'md:border-l border-white/10' : 'md:border-r border-white/10') : ''}`}
+                >
+                  {/* Dark Sculpted Mini Telemetry Graphic */}
+                  <div className="h-28 rounded-xl bg-[#060709] border border-white/[0.07] p-4 flex items-center justify-between">
+                    <div className="w-11 h-11 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-white">
+                      {idx === 0 && <Icons.Layers />}
+                      {idx === 1 && <Icons.Trash />}
+                      {idx === 2 && <Icons.Shield />}
+                      {idx === 3 && <Icons.Terminal />}
+                    </div>
+                    <div className="flex items-end gap-1.5 h-12" dir="ltr">
+                      {[38, 65, 50, 88, 72, 95].map((h, bIdx) => (
+                        <span
+                          key={bIdx}
+                          style={{ height: `${h}%` }}
+                          className={`w-2 rounded-sm ${
+                            bIdx === 5 ? 'bg-white' : 'bg-white/20'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 text-center md:text-start">
+                    <span className="font-mono text-[10px] tracking-[0.2em] text-[#57c1ff] uppercase">
+                      {mod.tag}
+                    </span>
+                    <h3 className="font-heading text-xl font-bold text-white">{mod.title}</h3>
+                    <p className="text-xs sm:text-sm text-[#767c89] leading-relaxed">{mod.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 7. READY-TO-RUN WORKFLOWS (3x2 /001../006 BENTO MATRIX) */}
+        <section id="workflows" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-12" data-reveal>
+              <div className="space-y-2 max-w-2xl">
+                <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
+                  {t.workflows.eyebrow}
+                </span>
+                <h2 className="font-heading text-3xl sm:text-4xl font-extrabold text-white leading-tight">
+                  {t.workflows.headline}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => goToApp('trial')}
+                className="pill-glass px-5 py-2.5 text-xs font-mono cursor-pointer shrink-0 self-start sm:self-auto"
+              >
+                {t.workflows.ctaTop}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" data-reveal>
+              {t.workflows.items.map((wf) => (
+                <div
+                  key={wf.code}
+                  onMouseMove={handleSpotlightMove}
+                  className="arch-card rounded-2xl p-6 flex flex-col justify-between gap-6"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] text-[#767c89]" dir="ltr">{wf.code}</span>
+                      <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-white" dir="ltr">
+                        {wf.cmd}
+                      </span>
+                    </div>
+                    <h3 className="font-heading text-lg font-bold text-white">{wf.title}</h3>
+                    <p className="font-mono text-[11px] text-[#767c89] leading-relaxed">
+                      {wf.flow}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSimWorkflow(wf)}
+                    className="w-full py-2.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.09] text-xs font-mono text-[#f4f5f7] transition-colors cursor-pointer"
+                  >
+                    {t.workflows.useTemplate}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 8. TRANSPARENT PRICING MATRIX */}
+        <section id="pricing" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto">
+            <div className="text-center max-w-2xl mx-auto mb-14 space-y-3" data-reveal>
+              <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
+                {t.pricing.eyebrow}
+              </span>
+              <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white">
+                {t.pricing.headline}
+              </h2>
+              <p className="text-sm text-[#767c89]">{t.pricing.sub}</p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" data-reveal>
+              {t.pricing.plans.map((plan) => (
+                <div
+                  key={plan.id}
+                  onMouseMove={handleSpotlightMove}
+                  className={`arch-card rounded-2xl p-6 flex flex-col justify-between ${
+                    plan.featured ? 'border-white/40 ring-1 ring-white/20 bg-[#101218]' : ''
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-4">
+                      <span className="font-mono text-[10px] tracking-widest text-[#767c89] uppercase">
+                        {plan.code}
+                      </span>
+                      {plan.featured && (
+                        <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_12px_#fff]" />
+                      )}
+                    </div>
+
+                    <h3 className="font-heading text-lg font-bold text-white mb-2">{plan.name}</h3>
+                    <div className="flex items-baseline gap-2 mb-3">
+                      <span className="font-heading text-4xl font-extrabold text-white tabular-nums" dir="ltr">
+                        {plan.price}
+                      </span>
+                      <span className="text-xs text-[#767c89]">{plan.period}</span>
+                    </div>
+
+                    <p className="text-xs text-[#b4b9c4] leading-relaxed mb-6 min-h-[38px]">
+                      {plan.desc}
+                    </p>
+
+                    <ul className="space-y-2.5 pt-4 border-t border-white/10 mb-7">
+                      {plan.features.map((f) => (
+                        <li key={f} className="flex items-start gap-2 text-xs text-[#b4b9c4]">
+                          <Icons.Check className="w-3.5 h-3.5 text-white shrink-0 mt-0.5" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => goToApp(plan.id)}
+                    className={`w-full py-3 text-xs font-bold cursor-pointer ${
+                      plan.featured ? 'pill-white' : 'pill-glass'
+                    }`}
+                  >
+                    {plan.cta}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 9. STICKY SPLIT FAQ ACCORDION (Exact Oliviera Split Pattern) */}
+        <section id="faq" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+            <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
+              <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
+                {t.faq.eyebrow}
+              </span>
+              <h2 className={`font-heading text-3xl sm:text-5xl font-extrabold text-white ${isRtl ? 'leading-[1.34]' : 'leading-tight'}`}>
+                {t.faq.headline}
+              </h2>
+              <button
+                type="button"
+                onClick={() => goToApp('trial')}
+                className="pill-glass px-5 py-2.5 text-xs font-mono cursor-pointer"
+              >
+                {t.faq.cta}
+              </button>
+            </div>
+
+            <div className="lg:col-span-7 divide-y divide-white/10 border-t border-b border-white/10">
+              {t.faq.items.map((item, idx) => {
+                const isOpen = openFaq === idx;
+                return (
+                  <div key={item.q}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                      className="w-full py-6 text-start flex items-center justify-between gap-4 cursor-pointer group"
+                    >
+                      <span className="font-heading text-base sm:text-lg font-semibold text-white group-hover:text-white/80 transition-colors">
+                        {item.q}
+                      </span>
+                      <Icons.Plus
+                        className={`w-4 h-4 text-[#767c89] shrink-0 transition-transform duration-300 ${
+                          isOpen ? 'rotate-45 text-white' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="pb-6 text-xs sm:text-sm text-[#b4b9c4] leading-relaxed">
+                        {item.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* 10. CLOSING OBSCURED MONOCHROME CTA */}
+        <section className="relative overflow-hidden bg-[#060709] border-t border-white/[0.06] py-28 sm:py-36 px-5 sm:px-8 text-center">
+          <video
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="absolute inset-0 w-full h-full object-cover opacity-15 pointer-events-none"
+          >
+            <source src="hero.mp4" type="video/mp4" />
+          </video>
+          <div className="absolute inset-0 bg-gradient-to-b from-[#060709] via-[#060709]/70 to-[#060709] pointer-events-none" />
+
+          <div className="relative z-10 max-w-2xl mx-auto space-y-6" data-reveal>
+            <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
+              {t.closing.eyebrow}
+            </span>
+            <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+              {t.closing.headline}
+            </h2>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => goToApp('trial')}
+                className="pill-white px-7 py-3.5 text-sm cursor-pointer"
+              >
+                {t.closing.cta}
+              </button>
+              <button
+                type="button"
+                onClick={() => goToApp()}
+                className="pill-glass px-6 py-3.5 text-sm cursor-pointer"
+              >
+                {t.closing.secondary}
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* 11. Minimalist Footer */}
+      <footer className="border-t border-white/[0.08] bg-[#060709] py-12 px-5 sm:px-8">
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-6 h-6 rounded-full bg-white/10 p-1 flex items-center justify-center">
+                <img src="logo.png" alt="AutoTele" className="w-full h-full object-contain" />
+              </div>
+              <span className="font-heading font-bold text-base text-white">AutoTele</span>
+            </div>
+            <p className="text-xs text-[#767c89] max-w-sm">{t.footer.tagline}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-6 text-xs text-[#b4b9c4]">
+            <button type="button" onClick={() => scrollToSection('about')} className="hover:text-white cursor-pointer">{t.nav.about}</button>
+            <button type="button" onClick={() => scrollToSection('old-way')} className="hover:text-white cursor-pointer">{t.nav.oldWay}</button>
+            <button type="button" onClick={() => scrollToSection('workflows')} className="hover:text-white cursor-pointer">{t.nav.workflows}</button>
+            <button type="button" onClick={() => scrollToSection('pricing')} className="hover:text-white cursor-pointer">{t.nav.pricing}</button>
+            <a href="https://t.me/AutoTeleSupport" target="_blank" rel="noreferrer" className="hover:text-white">Telegram Support</a>
+          </div>
+        </div>
+        <div className="max-w-6xl mx-auto mt-8 pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] font-mono text-[#525763]">
+          <span>© {new Date().getFullYear()} {t.footer.copyright}</span>
+          <span>AR · EN · AWS CLOUD WORKERS</span>
+        </div>
       </footer>
 
+      {/* Modal 1: Live YouTube Walkthrough */}
+      <ModalDialog
+        open={demoModalOpen}
+        onClose={() => setDemoModalOpen(false)}
+        title={t.modal.demoTitle}
+      >
+        <div className="aspect-video rounded-xl overflow-hidden border border-white/10 bg-black">
+          <iframe
+            className="w-full h-full"
+            src="https://www.youtube.com/embed/6AgFaRE3T8M?autoplay=1&rel=0"
+            title="AutoTele Live Demo"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+          />
+        </div>
+      </ModalDialog>
+
+      {/* Modal 2: Workflow Command Live Preview */}
+      <ModalDialog
+        open={Boolean(simWorkflow)}
+        onClose={() => setSimWorkflow(null)}
+        title={simWorkflow ? `${t.modal.simTitle} — ${simWorkflow.cmd}` : ''}
+      >
+        {simWorkflow && (
+          <div className="space-y-5">
+            <div className="rounded-xl border border-white/10 bg-[#060709] p-4 space-y-4">
+              <div className="flex justify-start">
+                <div className="rounded-xl bg-[#16181f] border border-white/10 px-4 py-3 text-xs sm:text-sm font-mono text-white whitespace-pre-line">
+                  {simWorkflow.userMsg}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <div className="rounded-xl bg-[#57c1ff]/10 border border-[#57c1ff]/30 px-4 py-3 text-xs sm:text-sm text-[#f4f5f7] leading-relaxed">
+                  <div className="font-mono text-[10px] text-[#57c1ff] mb-1">AutoTele Engine</div>
+                  {simWorkflow.botReply}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setSimWorkflow(null)}
+                className="pill-glass px-5 py-2 text-xs cursor-pointer"
+              >
+                {t.modal.close}
+              </button>
+              <button
+                type="button"
+                onClick={() => goToApp('trial')}
+                className="pill-white px-5 py-2 text-xs cursor-pointer"
+              >
+                {t.modal.tryNow}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
-}
+};
 
-ReactDOM.createRoot(document.getElementById('landing-root')).render(<AutoTeleLanding />);
+const rootEl = document.getElementById('landing-root');
+if (rootEl) {
+  ReactDOM.createRoot(rootEl).render(<AutoTeleAwwwardsLanding />);
+}
