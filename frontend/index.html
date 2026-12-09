@@ -118,12 +118,70 @@
       pointer-events: none;
     }
 
-    /* Monochrome Obsidian Spotlight Cards */
+    /* Apple Liquid Glass Architecture (visionOS / macOS Tahoe Glass Lip + Specular Rim) */
+    .liquid-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(62% 48% at 18% 14%, rgba(124, 152, 188, 0.24) 0%, transparent 65%),
+        radial-gradient(55% 45% at 82% 28%, rgba(87, 193, 255, 0.16) 0%, transparent 62%),
+        radial-gradient(65% 50% at 32% 72%, rgba(92, 108, 138, 0.18) 0%, transparent 68%),
+        radial-gradient(52% 44% at 78% 82%, rgba(145, 118, 96, 0.14) 0%, transparent 64%),
+        #07090d;
+    }
+
+    .liquid-glass {
+      position: relative;
+      background: linear-gradient(
+        148deg,
+        rgba(255, 255, 255, 0.13) 0%,
+        rgba(255, 255, 255, 0.045) 48%,
+        rgba(255, 255, 255, 0.085) 100%
+      );
+      backdrop-filter: blur(28px) saturate(165%);
+      -webkit-backdrop-filter: blur(28px) saturate(165%);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.44),
+        inset 0 -1px 1px rgba(255, 255, 255, 0.08),
+        0 24px 64px -20px rgba(0, 0, 0, 0.78);
+    }
+
+    .liquid-glass-subtle {
+      position: relative;
+      background: linear-gradient(
+        155deg,
+        rgba(255, 255, 255, 0.09) 0%,
+        rgba(255, 255, 255, 0.03) 55%,
+        rgba(255, 255, 255, 0.06) 100%
+      );
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        0 18px 46px -18px rgba(0, 0, 0, 0.72);
+    }
+
+    /* Glass & 3D Tilt / Flip Physics (Cards that tilt toward you + Flipping Showcase) */
     .arch-card {
       position: relative;
-      background: linear-gradient(180deg, rgba(16, 18, 22, 0.92) 0%, rgba(10, 11, 14, 0.96) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      transition: border-color 0.35s cubic-bezier(0.32, 0.72, 0, 1), transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+      background: linear-gradient(
+        148deg,
+        rgba(255, 255, 255, 0.115) 0%,
+        rgba(255, 255, 255, 0.04) 50%,
+        rgba(255, 255, 255, 0.08) 100%
+      );
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.38),
+        inset 0 -1px 1px rgba(255, 255, 255, 0.06),
+        0 22px 58px -18px rgba(0, 0, 0, 0.75);
+      transition: border-color 0.35s cubic-bezier(0.32, 0.72, 0, 1), transform 0.35s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.35s ease;
     }
 
     .arch-card::before {
@@ -131,32 +189,39 @@
       position: absolute;
       inset: 0;
       pointer-events: none;
-      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.06), transparent 46%);
+      border-radius: inherit;
+      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.12), transparent 48%);
       opacity: 0;
       transition: opacity 0.35s ease;
     }
 
     .arch-card:hover {
-      border-color: rgba(255, 255, 255, 0.2);
+      border-color: rgba(255, 255, 255, 0.34);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.52),
+        0 28px 70px -16px rgba(0, 0, 0, 0.85);
     }
 
     .arch-card:hover::before {
       opacity: 1;
     }
 
-    /* Solid White Primary Pill CTA & Translucent Glass Secondary */
+    /* Solid White Primary Pill CTA & Liquid Glass Pill Secondary */
     .pill-white {
-      background-color: #f7f8fa;
+      background: linear-gradient(180deg, #ffffff 0%, #eaedf2 100%);
       color: #060709;
       border-radius: 9999px;
       font-weight: 700;
-      transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.25s ease, box-shadow 0.25s ease;
-      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+      transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.25s ease;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.9),
+        0 8px 28px rgba(0, 0, 0, 0.38);
     }
 
     .pill-white:hover {
-      background-color: #ffffff;
-      box-shadow: 0 10px 34px rgba(255, 255, 255, 0.2);
+      box-shadow:
+        inset 0 1px 0 #ffffff,
+        0 12px 36px rgba(255, 255, 255, 0.28);
       transform: translateY(-1px);
     }
 
@@ -165,18 +230,20 @@
     }
 
     .pill-glass {
-      background-color: rgba(255, 255, 255, 0.1);
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.06) 100%);
       color: #f4f5f7;
-      border: 1px solid rgba(255, 255, 255, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.26);
       border-radius: 9999px;
       font-weight: 600;
-      backdrop-filter: blur(10px);
-      transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+      transition: background 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
     }
 
     .pill-glass:hover {
-      background-color: rgba(255, 255, 255, 0.17);
-      border-color: rgba(255, 255, 255, 0.34);
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.1) 100%);
+      border-color: rgba(255, 255, 255, 0.42);
     }
 
     /* Floating Isometric Layer Animation */
@@ -198,6 +265,61 @@
       animation: spin-ultra-slow 46s linear infinite;
     }
 
+    /* Glass & 3D Tilt / Flip Physics (Cards that tilt toward you + Flipping Showcase) */
+    .tilt-card {
+      position: relative;
+      transform-style: preserve-3d;
+      will-change: transform;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease, box-shadow 0.35s ease;
+    }
+
+    .tilt-glare {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: inherit;
+      background: radial-gradient(
+        420px circle at var(--gx, 50%) var(--gy, 50%),
+        rgba(255, 255, 255, 0.11),
+        transparent 52%
+      );
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      z-index: 30;
+    }
+
+    .tilt-card:hover .tilt-glare {
+      opacity: 1;
+    }
+
+    .flip-perspective {
+      perspective: 1400px;
+    }
+
+    .flip-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .flip-face {
+      position: absolute;
+      inset: 0;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+    }
+
+    .flip-face-back {
+      transform: rotateY(180deg);
+    }
+
+    .apple-art-mask {
+      -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 54%, transparent 96%);
+      mask-image: radial-gradient(circle at 50% 50%, #000 54%, transparent 96%);
+    }
+
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
@@ -214,6 +336,6 @@
 <body class="bg-[#060709] text-[#f4f5f7] antialiased selection:bg-white/20 selection:text-white">
   <div id="landing-root"></div>
 
-  <script type="text/babel" data-presets="react" src="landing_motion.js?v=6.0"></script>
+  <script type="text/babel" data-presets="react" src="landing_motion.js?v=8.0"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 const { useState, useEffect, useRef } = React;
 
 /* -------------------------------------------------------------------------- */
-/* Monochrome Vector Icons (1.5px stroke, zero emojis)                        */
+/* Monochrome Apple-Minimalist Vector Symbols (Ultra-Light 1.5px Stroke)      */
 /* -------------------------------------------------------------------------- */
 const Icon = ({ children, className = 'w-5 h-5' }) => (
   <svg
@@ -92,10 +92,12 @@ const Icons = {
       <polyline points="12 6 12 12 16 14" />
     </Icon>
   ),
-  Lock: ({ className = 'w-4 h-4' }) => (
+  Sparkle: ({ className = 'w-5 h-5' }) => (
     <Icon className={className}>
-      <rect width="18" height="11" x="3" y="11" rx="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      <path d="M12 3v18" />
+      <path d="M3 12h18" />
+      <path d="m5.6 5.6 12.8 12.8" />
+      <path d="m18.4 5.6-12.8 12.8" />
     </Icon>
   ),
   Close: ({ className = 'w-5 h-5' }) => (
@@ -111,6 +113,71 @@ const Icons = {
       <line x1="4" y1="17" x2="20" y2="17" />
     </Icon>
   ),
+};
+
+/* -------------------------------------------------------------------------- */
+/* Apple-Grade 3D Interactive TiltCard ("Cards that tilt toward you")       */
+/* -------------------------------------------------------------------------- */
+const TiltCard = ({
+  children,
+  className = '',
+  maxTiltX = 8,
+  maxTiltY = 9,
+  onClick,
+  as = 'div',
+  ...rest
+}) => {
+  const cardRef = useRef(null);
+
+  const handlePointerMove = (e) => {
+    const el = cardRef.current;
+    if (!el || window.matchMedia('(pointer: coarse)').matches) return;
+    const rect = el.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+
+    const rotY = (px - 0.5) * (maxTiltY * 2);
+    const rotX = (0.5 - py) * (maxTiltX * 2);
+
+    el.style.transform = `perspective(1050px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale3d(1.014, 1.014, 1.014)`;
+    el.style.setProperty('--gx', `${(px * 100).toFixed(1)}%`);
+    el.style.setProperty('--gy', `${(py * 100).toFixed(1)}%`);
+    el.style.setProperty('--mx', `${(e.clientX - rect.left).toFixed(0)}px`);
+    el.style.setProperty('--my', `${(e.clientY - rect.top).toFixed(0)}px`);
+  };
+
+  const handlePointerLeave = () => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transform = 'perspective(1050px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)';
+  };
+
+  const Tag = as;
+
+  return (
+    <Tag
+      ref={cardRef}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      onClick={onClick}
+      className={`tilt-card ${className}`}
+      {...rest}
+    >
+      <div className="tilt-glare" />
+      {children}
+    </Tag>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* Bespoke Apple Studio Assets Map                                            */
+/* -------------------------------------------------------------------------- */
+const ASSETS = {
+  heroEmblem: 'assets/hero-emblem-apple.jpg',
+  wave: 'assets/card-wave-engine.jpg',
+  ttl: 'assets/card-ttl-cleaner.jpg',
+  vault: 'assets/card-socks-vault.jpg',
+  cloud: 'assets/card-cloud-sync.jpg',
 };
 
 /* -------------------------------------------------------------------------- */
@@ -133,14 +200,16 @@ const COPY = {
       eyebrow: 'AUTOTELE CLOUD ENGINE',
       headlineLine1: 'حوّل قنوات تليجرام المعقدة إلى',
       headlineLine2: 'عمليات نشر ذاتية 24/7.',
-      subtitle: 'بنية سحابية مستقلة لأتمتة شبكات التبادل الإعلاني: نشر موجي مضاد للحظر، تنظيف تلقائي بعد انتهاء الصلاحية، وعزل كامل عبر بروكسي SOCKS5 وتشفير AES-128.',
+      subtitle:
+        'بنية سحابية مستقلة لأتمتة شبكات التبادل الإعلاني: نشر موجي مضاد للحظر، تنظيف تلقائي بعد انتهاء الصلاحية، وعزل كامل عبر بروكسي SOCKS5 وتشفير AES-128.',
       primaryCta: 'ابدأ تجربة 3 أيام مجاناً',
       secondaryCta: 'شاهد العرض الحي',
     },
     about: {
       eyebrow: 'عن AUTOTELE',
       statementPrefix: 'تمنح AutoTele مديري الشبكات الإعلانية',
-      statementMuted: 'محرك نشر سحابي موثوق يجمع بين سرعة الإرسال الموجي، نظافة القنوات التلقائية، وحماية الحسابات بدون أي تعقيد.',
+      statementMuted:
+        'محرك نشر سحابي موثوق يجمع بين سرعة الإرسال الموجي، نظافة القنوات التلقائية، وحماية الحسابات بدون أي تعقيد.',
       sub: 'تمت هندسة الخوادم لتعمل على مدار الساعة في معزل تام عن جهازك الشخصي — مع بقاء جلستك محفوظة وجاهزة فور التجديد.',
       metrics: [
         { num: 639, suffix: 'K+', label: 'إعلان منشور فعلياً', sub: 'عمليات بث مؤتمتة عبر السحابة' },
@@ -151,79 +220,95 @@ const COPY = {
     oldWay: {
       eyebrow: 'الطريقة التقليدية · THE OLD WAY',
       headline: 'قنواتك لا يجب أن تعتمد على النشر اليدوي.',
-      sub: 'قم بالتمرير لاكتشاف كيف تقضي البنية السحابية على أخطاء التشغيل التقليدية',
-      dialCenterLabel: 'عقدة التنفيذ',
+      sub: 'مرّر للأسفل لمشاهدة الكرت ثلاثي الأبعاد ينقلب ويكشف الحل البديل لكل تحدٍّ',
+      cardLabel: 'AUTOTELE SOLUTION',
       steps: [
         {
           code: '/001',
+          num: '01',
           title: 'النشر اليدوي المرهق',
-          desc: 'قضاء ساعات يومياً في نسخ المنشورات ولصقها يدوياً قناةً تلو الأخرى مع احتمالية نسيان المجموعات المهمة.',
-          statusLabel: 'بديل AutoTele: نشر موجي بضغطة واحدة عبر .يلا',
-          nodeTag: 'QUEUE',
+          desc: 'قضاء ساعات يومياً في نسخ المنشورات ولصقها يدوياً قناةً تلو الأخرى مع احتمالية نسيان القنوات المهمة.',
+          solutionTitle: 'موجات آلية .يلا',
+          solutionSub: 'توزيع ذكي على مئات القنوات بضغطة واحدة وبدون تدخل يدوي.',
+          image: ASSETS.wave,
+          nodeTag: 'WAVE ENGINE',
         },
         {
           code: '/002',
+          num: '02',
           title: 'تراكم الإعلانات المنتهية',
-          desc: 'بقاء الإعلانات القديمة داخل قنوات التبادل بعد انتهاء المدة المتفق عليها يضعف تفاعل منشوراتك وسمعتك.',
-          statusLabel: 'بديل AutoTele: مؤقت TTL يحذف كل منشور بدقة',
-          nodeTag: 'AUTO-TTL',
+          desc: 'بقاء الإعلانات القديمة داخل قنوات التبادل بعد انتهاء المدة المتفق عليها يضعف التفاعل ويسبب شكاوى الشركاء.',
+          solutionTitle: 'منظف TTL الذكي',
+          solutionSub: 'مؤقت سحابي يزيل الإعلان تلقائياً بالثانية المحددة بدون أي أثر.',
+          image: ASSETS.ttl,
+          nodeTag: 'TTL CLEANER',
         },
         {
           code: '/003',
+          num: '03',
           title: 'قيود FloodWait وحظر الحسابات',
           desc: 'إرسال عشرات الطلبات المتتالية دفعة واحدة من نفس العنوان يكشف النشاط الآلي ويعرّض حسابك للتقييد.',
-          statusLabel: 'بديل AutoTele: تباعد موجي ذكي + عزل SOCKS5',
-          nodeTag: 'SOCKS5',
+          solutionTitle: 'عزل SOCKS5 + AES-128',
+          solutionSub: 'نفق بروكسي مستقل لكل حساب وتشفير كامل يحفظ بصمتك الرقمية.',
+          image: ASSETS.vault,
+          nodeTag: 'ENCLAVE VAULT',
         },
         {
           code: '/004',
+          num: '04',
           title: 'توقف الهاتف وفقدان الجلسة',
-          desc: 'انقطاع اتصال هاتفك أو انتهاء الاشتراك يجبرك في الأنظمة التقليدية على إعادة ربط الجلسة وضبط كل القنوات مجدداً.',
-          statusLabel: 'بديل AutoTele: خوادم 24/7 + حفظ الجلسة حتى بعد التجديد',
-          nodeTag: 'VAULT',
+          desc: 'انقطاع اتصال هاتفك أو انتهاء الاشتراك يجبرك في الأنظمة التقليدية على إعادة ربط الجلسة وضبط القنوات مجدداً.',
+          solutionTitle: 'سحابة 24/7 + مزامنة دائمة',
+          solutionSub: 'جلستك تبقى محفوظة وتعود للعمل تلقائياً فور التجديد حتى لو هاتفك مغلق.',
+          image: ASSETS.cloud,
+          nodeTag: 'CLOUD SYNC',
         },
       ],
     },
     isometric: {
       eyebrow: 'تعرّف على AUTOTELE',
       headline: 'طبقة أتمتة سحابية واحدة لإدارة شبكة قنواتك بالكامل.',
-      hint: 'مرر المؤشر أو اضغط على أي وحدة لاكتشاف وظيفتها داخل المحرك',
+      hint: 'حرّك المؤشر على أي كرت لتختبر الإمالة التفاعلية 3D واستكشف كل طبقة',
       tiles: [
-        { id: 'wave', title: 'Wave Engine', badge: '.يلا', desc: 'تقسيم الحملات إلى موجات متباعدة لتفادي حدود FloodWait بنسبة نجاح 93.5%.' },
-        { id: 'ttl', title: 'TTL Cleaner', badge: '.مسح', desc: 'حذف تلقائي وفوري للمنشورات المنتهية لضمان نظافة القنوات الشريكة.' },
-        { id: 'core', title: 'AutoTele Core', badge: '24/7', desc: 'النواة السحابية على AWS & Docker التي تنسق آلاف الحملات دون توقف.' },
-        { id: 'folders', title: 'Folder Sync', badge: '.تحديث', desc: 'مزامنة مباشرة لمجلدات تليجرام واستيراد القنوات الجديدة في لحظة.' },
-        { id: 'socks', title: 'SOCKS5 Shield', badge: 'ISOLATED', desc: 'نفق بروكسي مستقل لكل حساب يمنع تداخل البصمات بين المشتركين.' },
-        { id: 'vault', title: 'AES-128 Vault', badge: 'LOCKED', desc: 'تشفير كامل لبيانات الجلسات مع الاحتفاظ بالربط تلقائياً بعد تجديد الاشتراك.' },
+        { id: 'wave', title: 'Wave Engine', badge: '.يلا', desc: 'تقسيم الحملات إلى موجات متباعدة لتفادي حدود FloodWait بنسبة نجاح 93.5%.', image: ASSETS.wave },
+        { id: 'ttl', title: 'TTL Cleaner', badge: '.مسح', desc: 'حذف تلقائي وفوري للمنشورات المنتهية لضمان نظافة القنوات الشريكة.', image: ASSETS.ttl },
+        { id: 'core', title: 'AutoTele Core', badge: '24/7', desc: 'النواة السحابية على AWS & Docker التي تنسق آلاف الحملات دون توقف.', image: ASSETS.heroEmblem },
+        { id: 'folders', title: 'Folder Sync', badge: '.تحديث', desc: 'مزامنة مباشرة لمجلدات تليجرام واستيراد القنوات الجديدة في لحظة.', image: ASSETS.cloud },
+        { id: 'socks', title: 'SOCKS5 Shield', badge: 'ISOLATED', desc: 'نفق بروكسي مستقل لكل حساب يمنع تداخل البصمات بين المشتركين.', image: ASSETS.vault },
+        { id: 'vault', title: 'AES-128 Vault', badge: 'LOCKED', desc: 'تشفير كامل لبيانات الجلسات مع الاحتفاظ بالربط تلقائياً بعد تجديد الاشتراك.', image: ASSETS.vault },
       ],
     },
     modules: {
       eyebrow: 'القدرات الهندسية · CORE MODULES',
-      headline: 'امنح كل حملة إعلانية محرك تشغيل مستقلاً.',
+      headline: 'امنح كل حملة إعلانية محرك تشغيل سحابي متكامل.',
       items: [
         {
           id: 'wave',
           title: 'محرك الموجات المضاد للحظر',
           desc: 'يوزّع الإرسال على دفعات ذكية بتباعد عشوائي مدروس يتكيّف مع سرعة استجابة تليجرام.',
           tag: 'WAVE PACING',
+          image: ASSETS.wave,
         },
         {
           id: 'ttl',
           title: 'التنظيف التلقائي واليدوي',
           desc: 'تحديد عمر بقاء الإعلان بالساعة أو الدقيقة، مع حذف الدورات السابقة قبل إطلاق الدورة الجديدة.',
           tag: 'ZERO LEFTOVERS',
+          image: ASSETS.ttl,
         },
         {
           id: 'vault',
           title: 'عزل SOCKS5 وبقاء الجلسة',
           desc: 'تشفير AES-128 للجلسة مع بروكسي مخصص، ولا تُحذف الجلسة أو يُطلب إعادة ربطها عند تجديد الباقة.',
           tag: 'AES-128 VAULT',
+          image: ASSETS.vault,
         },
         {
           id: 'cli',
-          title: 'الرسائل المحفوظة + لوحة الويب',
+          title: 'الرسائل المحفوظة + السحابة',
           desc: 'تحكم كامل عبر متصفحك أو بأوامر مختصرة مثل .يلا و.حملة مباشرة من داخل تطبيق تليجرام.',
-          tag: 'DUAL CONTROL',
+          tag: 'CLOUD SYNC',
+          image: ASSETS.cloud,
         },
       ],
     },
@@ -236,6 +321,7 @@ const COPY = {
         {
           code: '/001',
           cmd: '.يلا',
+          icon: 'layers',
           title: 'النشر الموجي الفوري',
           flow: 'منشورك ← موجات آمنة ← 84 قناة ← تنظيف تلقائي',
           userMsg: 'رداً على إعلانك:\n.يلا 2h',
@@ -244,6 +330,7 @@ const COPY = {
         {
           code: '/002',
           cmd: '.حملة',
+          icon: 'clock',
           title: 'حملات مجدولة متكررة',
           flow: 'جدول زمني ← حذف القديم ← إعادة النشر 24/7',
           userMsg: 'رداً على الإعلان:\n.حملة كل 3 ساعات',
@@ -252,6 +339,7 @@ const COPY = {
         {
           code: '/003',
           cmd: '.مسح',
+          icon: 'trash',
           title: 'تطهير القنوات بضغطة',
           flow: 'قراءة السجل ← تحديد المعرفات ← حذف فوري نظيف',
           userMsg: '.مسح',
@@ -260,6 +348,7 @@ const COPY = {
         {
           code: '/004',
           cmd: '.اولويات',
+          icon: 'sparkle',
           title: 'تصدّر القنوات ذات الأولوية',
           flow: 'قائمة VIP ← الموجة الأولى ← أعلى ظهور مبكر',
           userMsg: '.اولويات @vip_exchange @top_deals',
@@ -268,6 +357,7 @@ const COPY = {
         {
           code: '/005',
           cmd: '.تحديث',
+          icon: 'folder',
           title: 'مزامنة مجلدات تليجرام',
           flow: 'Chat Folders ← فحص الصلاحيات ← تحديث آلي',
           userMsg: '.تحديث',
@@ -276,6 +366,7 @@ const COPY = {
         {
           code: '/006',
           cmd: '.المهام',
+          icon: 'terminal',
           title: 'مراقبة الحملات الجارية',
           flow: 'حالة العقد ← عد تنازلي ← إيقاف أو استئناف',
           userMsg: '.المهام',
@@ -369,8 +460,6 @@ const COPY = {
     },
     footer: {
       tagline: 'أتمتة سحابية لقنوات تليجرام بعزل SOCKS5 وتشفير AES-128.',
-      col1: 'المنصة',
-      col2: 'الوصول',
       copyright: 'AutoTele Cloud Infrastructure. جميع الحقوق محفوظة.',
     },
     modal: {
@@ -396,14 +485,16 @@ const COPY = {
       eyebrow: 'AUTOTELE CLOUD ENGINE',
       headlineLine1: 'Turn complex Telegram exchanges into',
       headlineLine2: 'autonomous 24/7 pipelines.',
-      subtitle: 'Autonomous cloud infrastructure for Telegram ad networks: anti-flood wave distribution, scheduled TTL auto-cleanup, isolated SOCKS5 proxies, and Fernet AES-128 session vaults.',
+      subtitle:
+        'Autonomous cloud infrastructure for Telegram ad networks: anti-flood wave distribution, scheduled TTL auto-cleanup, isolated SOCKS5 proxies, and Fernet AES-128 session vaults.',
       primaryCta: 'Start 3-Day Free Trial',
       secondaryCta: 'Watch Live Demo',
     },
     about: {
       eyebrow: 'ABOUT AUTOTELE',
       statementPrefix: 'AutoTele helps Telegram operators',
-      statementMuted: 'automate repetitive broadcasting, purge expired posts cleanly, and scale channel networks without ban anxiety.',
+      statementMuted:
+        'automate repetitive broadcasting, purge expired posts cleanly, and scale channel networks without ban anxiety.',
       sub: 'Engineered on isolated cloud workers running 24/7 — keeping your encrypted sessions alive seamlessly even across subscription renewals.',
       metrics: [
         { num: 639, suffix: 'K+', label: 'Publications Delivered', sub: 'Verified automated cloud dispatches' },
@@ -414,79 +505,95 @@ const COPY = {
     oldWay: {
       eyebrow: 'THE OLD WAY',
       headline: "Your growth shouldn't be manual.",
-      sub: 'Scroll to inspect how autonomous cloud infrastructure replaces brittle manual habits',
-      dialCenterLabel: 'ENGINE NODE',
+      sub: 'Scroll to watch the 3D showcase card flip through each autonomous upgrade',
+      cardLabel: 'AUTOTELE SOLUTION',
       steps: [
         {
           code: '/001',
+          num: '01',
           title: 'Manual copy-paste broadcasting',
           desc: 'Spending hours every day pasting ads across dozens of exchange channels one by one with zero consistency.',
-          statusLabel: 'AutoTele Shift: One-command wave launch via .يلا',
-          nodeTag: 'QUEUE',
+          solutionTitle: 'Wave Engine .يلا',
+          solutionSub: 'Adaptive multi-wave dispatch across 100+ channels in one trigger.',
+          image: ASSETS.wave,
+          nodeTag: 'WAVE ENGINE',
         },
         {
           code: '/002',
+          num: '02',
           title: 'Orphaned expired ads left behind',
           desc: 'Forgetting to delete expired posts triggers partner complaints, channel mutes, and messy feeds.',
-          statusLabel: 'AutoTele Shift: Precision TTL countdown auto-purge',
-          nodeTag: 'AUTO-TTL',
+          solutionTitle: 'Precision TTL Cleaner',
+          solutionSub: 'Automated countdown deletion with zero leftover posts.',
+          image: ASSETS.ttl,
+          nodeTag: 'TTL CLEANER',
         },
         {
           code: '/003',
+          num: '03',
           title: 'FloodWait & IP collisions',
-          desc: 'Firing rapid bursts from shared residential IPs triggers Telegram rate limits and account restrictions.',
-          statusLabel: 'AutoTele Shift: Adaptive wave pacing + SOCKS5 isolation',
-          nodeTag: 'SOCKS5',
+          desc: 'Firing rapid bursts from shared IPs triggers Telegram rate limits and sudden account restrictions.',
+          solutionTitle: 'SOCKS5 + AES-128 Enclave',
+          solutionSub: 'Dedicated proxy tunnel and hardware-grade encrypted session isolation.',
+          image: ASSETS.vault,
+          nodeTag: 'ENCLAVE VAULT',
         },
         {
           code: '/004',
+          num: '04',
           title: 'Offline phones & dropped sessions',
           desc: 'Legacy tools force you to keep devices online or re-authenticate from scratch whenever a plan renews.',
-          statusLabel: 'AutoTele Shift: 24/7 cloud workers + persistent AES-128 vault',
-          nodeTag: 'VAULT',
+          solutionTitle: '24/7 Cloud + Persistent Auth',
+          solutionSub: 'Encrypted sessions stay linked and auto-resume immediately on renewal.',
+          image: ASSETS.cloud,
+          nodeTag: 'CLOUD SYNC',
         },
       ],
     },
     isometric: {
       eyebrow: 'MEET AUTOTELE',
       headline: 'One automation layer for your entire channel network.',
-      hint: 'Hover or click any module tile in the stack to inspect its role',
+      hint: 'Hover any card for interactive 3D tilt physics or inspect every layer below',
       tiles: [
-        { id: 'wave', title: 'Wave Engine', badge: '.يلا', desc: 'Splits large channel targets into adaptive wave batches achieving 93.5% delivery.' },
-        { id: 'ttl', title: 'TTL Cleaner', badge: '.مسح', desc: 'Automatically purges expired exchange posts on the exact second without leftovers.' },
-        { id: 'core', title: 'AutoTele Core', badge: '24/7', desc: 'Production AWS + Docker orchestration handling hundreds of thousands of runs.' },
-        { id: 'folders', title: 'Folder Sync', badge: '.تحديث', desc: 'Syncs native Telegram Chat Folders in one click without manual ID copying.' },
-        { id: 'socks', title: 'SOCKS5 Shield', badge: 'ISOLATED', desc: 'Dedicated isolated SOCKS5 network tunnel per user session.' },
-        { id: 'vault', title: 'AES-128 Vault', badge: 'LOCKED', desc: 'Fernet encrypted session storage — seamlessly stays connected upon renewal.' },
+        { id: 'wave', title: 'Wave Engine', badge: '.يلا', desc: 'Splits large channel targets into adaptive wave batches achieving 93.5% delivery.', image: ASSETS.wave },
+        { id: 'ttl', title: 'TTL Cleaner', badge: '.مسح', desc: 'Automatically purges expired exchange posts on the exact second without leftovers.', image: ASSETS.ttl },
+        { id: 'core', title: 'AutoTele Core', badge: '24/7', desc: 'Production AWS + Docker orchestration handling hundreds of thousands of runs.', image: ASSETS.heroEmblem },
+        { id: 'folders', title: 'Folder Sync', badge: '.تحديث', desc: 'Syncs native Telegram Chat Folders in one click without manual ID copying.', image: ASSETS.cloud },
+        { id: 'socks', title: 'SOCKS5 Shield', badge: 'ISOLATED', desc: 'Dedicated isolated SOCKS5 network tunnel per user session.', image: ASSETS.vault },
+        { id: 'vault', title: 'AES-128 Vault', badge: 'LOCKED', desc: 'Fernet encrypted session storage — seamlessly stays connected upon renewal.', image: ASSETS.vault },
       ],
     },
     modules: {
       eyebrow: 'CORE ARCHITECTURE',
-      headline: 'Give every campaign an intelligent cloud operator.',
+      headline: 'Give every campaign precision cloud architecture.',
       items: [
         {
           id: 'wave',
           title: 'Anti-Flood Wave Operator',
           desc: 'Automatically spaces deliveries into human-paced waves so large channel lists never hit rate walls.',
           tag: 'WAVE PACING',
+          image: ASSETS.wave,
         },
         {
           id: 'ttl',
           title: 'Zero-Leftover TTL Cleaner',
           desc: 'Tracks every message ID published and cleanly removes expired posts prior to the next cycle.',
           tag: 'AUTO CLEANUP',
+          image: ASSETS.ttl,
         },
         {
           id: 'vault',
           title: 'SOCKS5 & Persistent Vault',
           desc: 'Dedicated proxy tunnel and encrypted AES-128 storage that survives plan expiration and resumes on renewal.',
           tag: 'SESSION VAULT',
+          image: ASSETS.vault,
         },
         {
           id: 'cli',
-          title: 'Saved Messages CLI + Web SaaS',
+          title: 'Saved Messages CLI + Cloud',
           desc: 'Trigger campaigns directly from Telegram Saved Messages or manage fleets inside the web dashboard.',
-          tag: 'DUAL INTERFACE',
+          tag: 'CLOUD SYNC',
+          image: ASSETS.cloud,
         },
       ],
     },
@@ -499,6 +606,7 @@ const COPY = {
         {
           code: '/001',
           cmd: '.يلا',
+          icon: 'layers',
           title: 'Instant Wave Broadcast',
           flow: 'Ad Draft -> Safe Waves -> 84 Channels -> Auto-TTL',
           userMsg: 'Reply to your post:\n.يلا 2h',
@@ -507,6 +615,7 @@ const COPY = {
         {
           code: '/002',
           cmd: '.حملة',
+          icon: 'clock',
           title: 'Recurring Cloud Campaigns',
           flow: 'Cron Interval -> Clean Old Post -> Re-Publish 24/7',
           userMsg: 'Reply to ad:\n.حملة كل 3 ساعات',
@@ -515,6 +624,7 @@ const COPY = {
         {
           code: '/003',
           cmd: '.مسح',
+          icon: 'trash',
           title: 'One-Command Channel Purge',
           flow: 'Read Ledger -> Fetch Message IDs -> Clean Delete',
           userMsg: '.مسح',
@@ -523,6 +633,7 @@ const COPY = {
         {
           code: '/004',
           cmd: '.اولويات',
+          icon: 'sparkle',
           title: 'VIP Channel Prioritization',
           flow: 'Priority List -> Wave 01 Slot -> Peak Visibility',
           userMsg: '.اولويات @vip_exchange @top_deals',
@@ -531,6 +642,7 @@ const COPY = {
         {
           code: '/005',
           cmd: '.تحديث',
+          icon: 'folder',
           title: 'Native Chat Folder Sync',
           flow: 'Telegram Folders -> Permission Check -> Live Sync',
           userMsg: '.تحديث',
@@ -539,6 +651,7 @@ const COPY = {
         {
           code: '/006',
           cmd: '.المهام',
+          icon: 'terminal',
           title: 'Live Task & Queue Control',
           flow: 'Active Workers -> Next Countdown -> Pause / Resume',
           userMsg: '.المهام',
@@ -632,8 +745,6 @@ const COPY = {
     },
     footer: {
       tagline: 'Autonomous Telegram cloud automation with SOCKS5 isolation & AES-128 vaults.',
-      col1: 'Platform',
-      col2: 'Access',
       copyright: 'AutoTele Cloud Infrastructure. All rights reserved.',
     },
     modal: {
@@ -653,58 +764,204 @@ const goToApp = (planKey) => {
   }
 };
 
-const handleSpotlightMove = (e) => {
-  const rect = e.currentTarget.getBoundingClientRect();
-  e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-  e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+const renderWorkflowIcon = (key) => {
+  if (key === 'layers') return <Icons.Layers className="w-4 h-4" />;
+  if (key === 'clock') return <Icons.Clock className="w-4 h-4" />;
+  if (key === 'trash') return <Icons.Trash className="w-4 h-4" />;
+  if (key === 'sparkle') return <Icons.Sparkle className="w-4 h-4" />;
+  if (key === 'folder') return <Icons.FolderSync className="w-4 h-4" />;
+  return <Icons.Terminal className="w-4 h-4" />;
 };
 
 /* -------------------------------------------------------------------------- */
-/* Sculptural Rotating Hero Knot SVG (Inspired by Oliviera Centerpiece)       */
+/* Hero Emblem using Generated Apple Titanium Torus Artwork                   */
 /* -------------------------------------------------------------------------- */
-const HeroSculpturalEmblem = () => (
-  <div className="relative w-36 h-36 sm:w-44 sm:h-44 mx-auto flex items-center justify-center" data-hero-emblem>
-    <div className="absolute inset-2 rounded-full bg-white/20 blur-2xl pointer-events-none" />
-    <svg
-      viewBox="0 0 200 200"
-      width="176"
-      height="176"
-      className="relative z-10 block w-36 h-36 sm:w-44 sm:h-44 drop-shadow-[0_24px_45px_rgba(0,0,0,0.85)]"
+const HeroAppleSculpture = () => (
+  <div className="relative w-44 h-44 sm:w-52 sm:h-52 mx-auto flex items-center justify-center" data-hero-emblem>
+    <div className="absolute inset-4 rounded-full bg-sky-300/15 blur-2xl pointer-events-none" />
+    <TiltCard
+      maxTiltX={10}
+      maxTiltY={10}
+      className="relative z-10 w-40 h-40 sm:w-48 sm:h-48 rounded-full liquid-glass p-2 flex items-center justify-center overflow-hidden"
     >
-      <defs>
-        <linearGradient id="knotFaceA" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#464b57" />
-          <stop offset="50%" stopColor="#1c1f26" />
-          <stop offset="100%" stopColor="#090a0d" />
-        </linearGradient>
-        <linearGradient id="knotFaceB" x1="100%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#697182" />
-          <stop offset="100%" stopColor="#14171d" />
-        </linearGradient>
-      </defs>
-      <g className="spin-ultra-slow" style={{ transformOrigin: '100px 100px' }}>
-        {[0, 60, 120, 180, 240, 300].map((deg) => (
-          <g key={deg} transform={`rotate(${deg} 100 100)`}>
-            <polygon
-              points="100,18 148,46 132,76 84,48"
-              fill="url(#knotFaceA)"
-              stroke="rgba(255,255,255,0.28)"
-              strokeWidth="1.4"
-            />
-            <polygon
-              points="148,46 164,84 134,88 132,76"
-              fill="url(#knotFaceB)"
-              stroke="rgba(255,255,255,0.22)"
-              strokeWidth="1.2"
-            />
-          </g>
-        ))}
-        <circle cx="100" cy="100" r="24" fill="#0b0d11" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" />
-        <circle cx="100" cy="100" r="6" fill="#f4f5f7" />
-      </g>
-    </svg>
+      <div className="w-full h-full rounded-full overflow-hidden bg-[#060709]">
+        <img
+          src={ASSETS.heroEmblem}
+          alt="AutoTele Hardware Engine"
+          className="w-full h-full object-cover scale-105 animate-float-slow"
+        />
+      </div>
+    </TiltCard>
   </div>
 );
+
+/* -------------------------------------------------------------------------- */
+/* Swiss / Rico Radial Ruler Orbital Scale (Ref: pin.it/3DFlEJhhb)            */
+/* -------------------------------------------------------------------------- */
+const OrbitalRulerArc = ({ steps, activeStep }) => {
+  const stepAngle = 21;
+  const minorCount = 3;
+  const cx = 315;
+  const cy = 245;
+  const radius = 170;
+
+  const totalMinorSpan = (steps.length - 1) * (minorCount + 1);
+  const ticks = [];
+  for (let i = -4; i <= totalMinorSpan + 4; i++) {
+    const stepIdx = i / (minorCount + 1);
+    const isMajor = Number.isInteger(stepIdx) && stepIdx >= 0 && stepIdx < steps.length;
+    const baseAngle = 180 + (stepIdx - activeStep) * stepAngle;
+    const dist = Math.abs(stepIdx - activeStep);
+    const opacity = Math.max(0.14, 1 - dist * 0.38);
+    ticks.push({
+      key: i,
+      angle: baseAngle,
+      isMajor,
+      isActive: isMajor && stepIdx === activeStep,
+      label: isMajor ? `${steps[stepIdx].num} ${steps[stepIdx].nodeTag}` : null,
+      opacity,
+    });
+  }
+
+  return (
+    <div className="hidden xl:block relative w-52 h-[490px] shrink-0 select-none overflow-hidden" dir="ltr">
+      <svg viewBox="0 0 215 490" className="w-full h-full">
+        {/* Static Horizontal Read-Head Indicator at Focal Slot */}
+        <line x1="150" y1={cy} x2="188" y2={cy} stroke="#57c1ff" strokeWidth="1.5" />
+        <circle cx="192" cy={cy} r="3" fill="#57c1ff" />
+
+        {ticks.map((tk) => {
+          const rad = (tk.angle * Math.PI) / 180;
+          const xOuter = cx + Math.cos(rad) * radius;
+          const yOuter = cy + Math.sin(rad) * radius;
+          const len = tk.isMajor ? 22 : 11;
+          const xInner = cx + Math.cos(rad) * (radius - len);
+          const yInner = cy + Math.sin(rad) * (radius - len);
+          return (
+            <g key={tk.key} style={{ opacity: tk.opacity, transition: 'all 0.6s cubic-bezier(0.22,1,0.36,1)' }}>
+              <line
+                x1={xOuter}
+                y1={yOuter}
+                x2={xInner}
+                y2={yInner}
+                stroke={tk.isActive ? '#ffffff' : 'rgba(255,255,255,0.55)'}
+                strokeWidth={tk.isMajor ? 1.5 : 1}
+              />
+              {tk.label && (
+                <text
+                  x={xOuter - 10}
+                  y={yOuter + 3.5}
+                  textAnchor="end"
+                  fill={tk.isActive ? '#ffffff' : 'rgba(255,255,255,0.48)'}
+                  fontSize="9.5"
+                  fontFamily="JetBrains Mono, monospace"
+                  fontWeight={tk.isActive ? '700' : '400'}
+                >
+                  {tk.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* 3D Flipping Showcase Card (Replaces Plain Circle in "THE OLD WAY")         */
+/* -------------------------------------------------------------------------- */
+const OldWayFlipCard = ({ steps, activeStep, progress, cardLabel, isRtl }) => {
+  // Even indices (0, 2) display on front face; odd indices (1, 3) display on back face
+  // Flipping rotateY(step * 180deg) reveals the opposite face cleanly every single step!
+  const frontStep = activeStep % 2 === 0 ? steps[activeStep] : steps[Math.max(0, activeStep - 1)];
+  const backStep = activeStep % 2 === 1 ? steps[activeStep] : steps[Math.min(steps.length - 1, activeStep + 1)];
+
+  const renderFaceContent = (step) => (
+    <div className="relative w-full h-full rounded-[24px] overflow-hidden border border-white/20 bg-[#08090c] shadow-[0_32px_90px_rgba(0,0,0,0.9)] flex flex-col justify-between">
+      {/* Generated / Rendered Apple 3D Artwork Backdrop */}
+      <img
+        src={step.image}
+        alt={step.solutionTitle}
+        className="absolute inset-0 w-full h-full object-cover scale-105 opacity-90"
+      />
+      {/* Refined top/bottom readability vignette */}
+      <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-transparent to-black/90 pointer-events-none" />
+
+      {/* Top Glass Header Strip */}
+      <div className="relative z-10 flex items-center justify-between px-6 pt-6">
+        <span className="font-mono text-[11px] tracking-[0.2em] uppercase px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-white">
+          {step.nodeTag}
+        </span>
+        <span className="font-heading text-3xl sm:text-4xl font-black text-white/90 tabular-nums" dir="ltr">
+          {step.num}
+        </span>
+      </div>
+
+      {/* Bottom Apple Editorial Caption Overlay */}
+      <div className="relative z-10 p-6 sm:p-7 space-y-2.5">
+        <div className="inline-flex items-center gap-2 font-mono text-[10px] tracking-widest uppercase text-[#57c1ff]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#57c1ff]" />
+          <span>{cardLabel}</span>
+        </div>
+        <h3 className="font-heading text-2xl sm:text-[1.65rem] font-extrabold text-white leading-tight">
+          {step.solutionTitle}
+        </h3>
+        <p className="text-xs sm:text-sm text-[#d4d8e0] leading-relaxed">
+          {step.solutionSub}
+        </p>
+
+        {/* Step Indicator Bars */}
+        <div className="pt-3 flex items-center gap-2" dir="ltr">
+          {steps.map((s, idx) => (
+            <span
+              key={s.code}
+              className={`h-1 rounded-full transition-all duration-300 ${
+                idx === activeStep ? 'w-8 bg-white' : 'w-3 bg-white/25'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col items-center justify-center w-full">
+      <div className="flex items-center justify-center gap-3 w-full">
+        <OrbitalRulerArc steps={steps} activeStep={activeStep} />
+        <TiltCard maxTiltX={7} maxTiltY={8} className="w-full max-w-[380px] rounded-[24px]">
+          <div className="flip-perspective w-full h-[450px] sm:h-[490px]" data-testid="flip-showcase">
+            <div
+              className="flip-inner"
+              data-flip-deg={activeStep * 180}
+              style={{ transform: `rotateY(${activeStep * 180}deg)` }}
+            >
+              <div className="flip-face">{renderFaceContent(frontStep)}</div>
+              <div className="flip-face flip-face-back">{renderFaceContent(backStep)}</div>
+            </div>
+          </div>
+        </TiltCard>
+      </div>
+
+      {/* Scrub Progress Rail */}
+      <div className="w-full max-w-[320px] mt-6 space-y-2">
+        <div className="h-0.5 w-full bg-white/10 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-white transition-all duration-150"
+            style={{ width: `${Math.max(16, Math.round(progress * 100 || (activeStep + 1) * 25))}%` }}
+          />
+        </div>
+        <div className="flex justify-between font-mono text-[10px] text-[#767c89]" dir="ltr">
+          <span>01</span>
+          <span>02</span>
+          <span>03</span>
+          <span>04</span>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /* Isometric Layered Stack Component ("Meet AutoTele")                        */
@@ -747,12 +1004,12 @@ const IsometricStack = ({ tiles, activeTileId, onSelectTile }) => {
                 style={{
                   transform: `translate(${pos.cx}px, ${pos.cy}px) rotateX(54deg) rotateZ(-42deg)`,
                 }}
-                className={`absolute w-28 h-28 sm:w-32 sm:h-32 rounded-2xl border transition-all duration-300 cursor-pointer flex flex-col items-center justify-center gap-1.5 shadow-[0_24px_50px_rgba(0,0,0,0.85)] ${
+                className={`absolute w-28 h-28 sm:w-32 sm:h-32 rounded-2xl transition-all duration-300 cursor-pointer flex flex-col items-center justify-center gap-1.5 shadow-[0_24px_50px_rgba(0,0,0,0.75)] ${
                   isCore
-                    ? 'bg-[#f4f5f7] text-[#060709] border-white z-20 ring-4 ring-white/15'
+                    ? 'bg-gradient-to-br from-white to-[#dfe4ec] text-[#060709] border border-white z-20 ring-4 ring-white/25'
                     : isSelected
-                    ? 'bg-[#1c1f27] text-white border-white/40 z-30'
-                    : 'bg-[#101217] text-[#b4b9c4] border-white/15 hover:border-white/35 z-10'
+                    ? 'liquid-glass text-white z-30'
+                    : 'liquid-glass-subtle text-[#d2d7e0] hover:border-white/35 z-10'
                 }`}
               >
                 <span
@@ -774,12 +1031,9 @@ const IsometricStack = ({ tiles, activeTileId, onSelectTile }) => {
         </div>
       </div>
 
-      {/* Selected Layer Inspector Card */}
+      {/* Layer Inspector Card with Apple 3D Artwork & TiltCard */}
       <div className="lg:col-span-5">
-        <div
-          onMouseMove={handleSpotlightMove}
-          className="arch-card rounded-2xl p-6 sm:p-8 space-y-5"
-        >
+        <TiltCard className="arch-card rounded-2xl p-6 sm:p-7 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <span className="font-mono text-xs px-3 py-1 rounded-full bg-white/10 border border-white/15 text-white" dir="ltr">
               {activeTile.badge}
@@ -787,10 +1041,17 @@ const IsometricStack = ({ tiles, activeTileId, onSelectTile }) => {
             <span className="font-mono text-[11px] text-[#767c89]">LAYER INSPECTOR</span>
           </div>
 
-          <h3 className="font-heading text-2xl font-bold text-white">{activeTile.title}</h3>
-          <p className="text-sm sm:text-base text-[#b4b9c4] leading-relaxed min-h-[56px]">
-            {activeTile.desc}
-          </p>
+          <div className="flex items-center gap-4">
+            <div className="w-20 h-20 rounded-xl overflow-hidden border border-white/15 bg-[#060709] shrink-0">
+              <img src={activeTile.image} alt={activeTile.title} className="w-full h-full object-cover" />
+            </div>
+            <div>
+              <h3 className="font-heading text-xl font-bold text-white mb-1">{activeTile.title}</h3>
+              <p className="text-xs sm:text-sm text-[#b4b9c4] leading-relaxed">
+                {activeTile.desc}
+              </p>
+            </div>
+          </div>
 
           <div className="pt-4 border-t border-white/10 grid grid-cols-3 gap-2">
             {tiles.map((t) => (
@@ -808,7 +1069,7 @@ const IsometricStack = ({ tiles, activeTileId, onSelectTile }) => {
               </button>
             ))}
           </div>
-        </div>
+        </TiltCard>
       </div>
     </div>
   );
@@ -820,8 +1081,8 @@ const IsometricStack = ({ tiles, activeTileId, onSelectTile }) => {
 const ModalDialog = ({ open, onClose, title, children }) => {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="w-full max-w-3xl rounded-2xl border border-white/15 bg-[#0c0d10] shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xl">
+      <div className="w-full max-w-3xl rounded-[28px] liquid-glass overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <span className="font-heading text-sm sm:text-base font-bold text-white">{title}</span>
           <button
@@ -858,14 +1119,13 @@ const AutoTeleAwwwardsLanding = () => {
   const t = COPY[lang];
   const isRtl = lang === 'ar';
 
-  /* Sync <html> dir, lang, and title cleanly when toggling AR <-> EN */
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
     document.title = t.pageTitle;
   }, [lang, isRtl, t.pageTitle]);
 
-  /* Lenis Smooth Scroll Initialization (once) */
+  /* Lenis Smooth Scroll Initialization */
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion || typeof window.Lenis === 'undefined' || typeof window.gsap === 'undefined') {
@@ -900,7 +1160,7 @@ const AutoTeleAwwwardsLanding = () => {
     };
   }, []);
 
-  /* GSAP + ScrollTrigger Motion Choreography (Parallax, Counters, Pinned Old Way) */
+  /* GSAP + ScrollTrigger Motion Choreography */
   useEffect(() => {
     if (typeof window.gsap === 'undefined' || typeof window.ScrollTrigger === 'undefined') {
       return undefined;
@@ -911,7 +1171,6 @@ const AutoTeleAwwwardsLanding = () => {
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const ctx = gsap.context(() => {
-      /* 1. Hero Entrance Stagger */
       if (!reduceMotion) {
         gsap.from('[data-hero-anim]', {
           y: 28,
@@ -921,10 +1180,7 @@ const AutoTeleAwwwardsLanding = () => {
           stagger: 0.08,
           clearProps: 'transform,opacity,visibility',
         });
-      }
 
-      /* 2. Hero Parallax Horizon Dunes & Scroll Scrub */
-      if (!reduceMotion) {
         gsap.to('[data-hero-dunes]', {
           yPercent: -22,
           ease: 'none',
@@ -947,10 +1203,7 @@ const AutoTeleAwwwardsLanding = () => {
             scrub: 0.9,
           },
         });
-      }
 
-      /* 3. Parallax Depth Layers across sections */
-      if (!reduceMotion) {
         gsap.utils.toArray('[data-parallax-layer]').forEach((layer) => {
           const speed = Number(layer.getAttribute('data-parallax-speed') || 0.14);
           const parent = layer.closest('[data-parallax-section]') || layer;
@@ -966,14 +1219,11 @@ const AutoTeleAwwwardsLanding = () => {
             },
           });
         });
-      }
 
-      /* 4. Smooth Section Reveals */
-      if (!reduceMotion) {
         gsap.utils.toArray('[data-reveal]').forEach((el) => {
           gsap.fromTo(
             el,
-            { y: 34, autoAlpha: 0 },
+            { y: 32, autoAlpha: 0 },
             {
               y: 0,
               autoAlpha: 1,
@@ -990,7 +1240,6 @@ const AutoTeleAwwwardsLanding = () => {
         });
       }
 
-      /* 5. Count-Up Numbers in About Section */
       gsap.utils.toArray('[data-count-to]').forEach((el) => {
         const target = Number(el.getAttribute('data-count-to'));
         const decimals = Number(el.getAttribute('data-count-decimals') || 0);
@@ -1012,13 +1261,13 @@ const AutoTeleAwwwardsLanding = () => {
         });
       });
 
-      /* 6. THE OLD WAY — Pinned Scroll-Jacking Story Scene (Desktop >= 1024px) */
+      /* THE OLD WAY — Pinned Scroll-Jacking Story Scene (Desktop >= 1024px) */
       const mm = gsap.matchMedia();
       mm.add('(min-width: 1024px)', () => {
         ScrollTrigger.create({
           trigger: '[data-old-way-pin]',
           start: 'top top',
-          end: '+=1800',
+          end: '+=1900',
           pin: true,
           scrub: 0.6,
           anticipatePin: 1,
@@ -1058,14 +1307,14 @@ const AutoTeleAwwwardsLanding = () => {
     }
   };
 
-  const activeOldItem = t.oldWay.steps[activeOldStep] || t.oldWay.steps[0];
-
   return (
-    <div ref={rootRef} className="min-h-screen bg-[#060709] text-[#f4f5f7] relative">
-      {/* 1. Floating Pill Navigation Bar (Detached Island Style) */}
+    <div ref={rootRef} className="min-h-screen text-[#f4f5f7] relative">
+      {/* Persistent Atmospheric Refracting Liquid Backdrop */}
+      <div className="liquid-backdrop" />
+
+      {/* 1. Floating Liquid Glass Pill Navigation Bar */}
       <header className="fixed top-4 inset-x-0 z-50 px-4 sm:px-6 pointer-events-none">
-        <div className="max-w-5xl mx-auto h-12 sm:h-14 px-3 sm:px-5 rounded-full border border-white/15 bg-[#0c0d10]/75 backdrop-blur-xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] flex items-center justify-between gap-3 pointer-events-auto">
-          {/* Brand Logo */}
+        <div className="max-w-5xl mx-auto h-12 sm:h-14 px-3 sm:px-5 rounded-full liquid-glass flex items-center justify-between gap-3 pointer-events-auto">
           <a href="#" className="flex items-center gap-2.5 shrink-0">
             <div className="w-7 h-7 rounded-full bg-white/10 border border-white/15 p-1 flex items-center justify-center">
               <img src="logo.png" alt="AutoTele" className="w-full h-full object-contain" />
@@ -1075,7 +1324,6 @@ const AutoTeleAwwwardsLanding = () => {
             </span>
           </a>
 
-          {/* Desktop Links */}
           <nav className="hidden lg:flex items-center gap-5 text-xs font-medium text-[#b4b9c4]">
             <button type="button" onClick={() => scrollToSection('about')} className="hover:text-white transition-colors cursor-pointer">
               {t.nav.about}
@@ -1097,7 +1345,6 @@ const AutoTeleAwwwardsLanding = () => {
             </button>
           </nav>
 
-          {/* Actions: Lang Switch + Login + Primary Pill CTA */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1137,9 +1384,8 @@ const AutoTeleAwwwardsLanding = () => {
           </div>
         </div>
 
-        {/* Mobile Dropdown Drawer */}
         {mobileMenuOpen && (
-          <div className="lg:hidden max-w-5xl mx-auto mt-2 rounded-2xl border border-white/15 bg-[#0c0d10]/95 backdrop-blur-xl p-4 space-y-2 pointer-events-auto shadow-2xl">
+          <div className="lg:hidden max-w-5xl mx-auto mt-2 rounded-[24px] liquid-glass p-4 space-y-2 pointer-events-auto">
             {[
               { id: 'about', label: t.nav.about },
               { id: 'old-way', label: t.nav.oldWay },
@@ -1168,8 +1414,8 @@ const AutoTeleAwwwardsLanding = () => {
         )}
       </header>
 
-      <main>
-        {/* 2. MISTY HORIZON HERO WITH PARALLAX DUNES & SCULPTURAL KNOT */}
+      <main className="relative z-10">
+        {/* 2. MISTY HORIZON HERO WITH GENERATED APPLE 3D SCULPTURE */}
         <section
           data-hero-section
           className="relative min-h-[100dvh] mist-hero-sky flex flex-col items-center justify-center overflow-hidden pt-24 pb-32 px-5 sm:px-8"
@@ -1177,10 +1423,9 @@ const AutoTeleAwwwardsLanding = () => {
           <div className="absolute inset-0 mist-clouds-overlay pointer-events-none" />
           <div className="absolute inset-0 grain-layer pointer-events-none" />
 
-          {/* Centered Editorial Content */}
           <div className="relative z-20 max-w-3xl mx-auto text-center space-y-6">
             <div data-hero-anim>
-              <HeroSculpturalEmblem />
+              <HeroAppleSculpture />
             </div>
 
             <div data-hero-anim>
@@ -1230,7 +1475,6 @@ const AutoTeleAwwwardsLanding = () => {
             </div>
           </div>
 
-          {/* Parallax Dark Mountain / Dune Silhouette Transition */}
           <div
             data-hero-dunes
             className="absolute inset-x-0 -bottom-6 h-56 sm:h-72 pointer-events-none z-10"
@@ -1249,214 +1493,165 @@ const AutoTeleAwwwardsLanding = () => {
               />
               <path
                 fill="none"
-                stroke="rgba(255,255,255,0.16)"
+                stroke="rgba(255,255,255,0.22)"
                 strokeWidth="1.5"
                 d="M0,210 C220,108 420,104 680,184 C940,264 1160,106 1440,158"
               />
               <path
-                fill="#060709"
+                fill="#07090d"
+                fillOpacity="0.92"
                 d="M0,256 C320,175 560,252 880,198 C1120,156 1290,214 1440,202 L1440,320 L0,320 Z"
               />
             </svg>
           </div>
         </section>
 
-        {/* 3. ABOUT + HAIRLINE METRIC COUNTERS */}
-        <section id="about" className="relative bg-[#060709] py-24 sm:py-32 px-5 sm:px-8">
-          <div className="max-w-6xl mx-auto">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-16" data-reveal>
+        {/* 3. ABOUT + VISIONOS LIQUID GLASS METRIC WINDOW */}
+        <section id="about" className="relative bg-transparent py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto rounded-[28px] liquid-glass p-7 sm:p-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-12" data-reveal>
               <div className="lg:col-span-4">
-                <span className="font-mono text-[11px] tracking-[0.2em] text-[#767c89] uppercase">
+                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass-subtle font-mono text-[11px] tracking-[0.2em] text-[#b4b9c4] uppercase">
                   {t.about.eyebrow}
                 </span>
               </div>
-              <div className="lg:col-span-8 space-y-6">
+              <div className="lg:col-span-8 space-y-5">
                 <h2
-                  className={`font-heading text-2xl sm:text-3xl lg:text-[2.35rem] font-bold text-white ${
+                  className={`font-heading text-2xl sm:text-3xl lg:text-[2.25rem] font-bold text-white ${
                     isRtl ? 'leading-[1.52]' : 'leading-[1.25]'
                   }`}
                 >
                   {t.about.statementPrefix}{' '}
-                  <span className="text-[#888f9c]">{t.about.statementMuted}</span>
+                  <span className="text-[#c0c6d2]">{t.about.statementMuted}</span>
                 </h2>
-                <p className="text-sm sm:text-base text-[#767c89] max-w-2xl leading-relaxed">
+                <p className="text-sm sm:text-base text-[#a2a8b4] max-w-2xl leading-relaxed">
                   {t.about.sub}
                 </p>
               </div>
             </div>
 
-            {/* Vertical Hairline-Separated Big Counters */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-10 lg:gap-12 pt-8" data-reveal>
-              {t.about.metrics.map((m) => (
-                <div
-                  key={m.label}
-                  className={`${isRtl ? 'border-r pr-6 text-right' : 'border-l pl-6 text-left'} border-white/15 space-y-2.5`}
-                >
-                  <div className="font-mono text-[11px] tracking-wider text-[#767c89] uppercase">
-                    {m.label}
-                  </div>
-                  <div className="font-heading text-4xl sm:text-5xl lg:text-[3.75rem] font-extrabold text-white tabular-nums leading-none">
-                    <span className="inline-flex items-baseline" dir="ltr">
-                      <span
-                        data-count-to={m.num}
-                        data-count-decimals={m.decimals || 0}
-                      >
-                        {m.num}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2" data-reveal>
+              {t.about.metrics.map((m, mIdx) => {
+                const accents = [
+                  'from-amber-300/20 to-amber-500/5 border-amber-300/30',
+                  'from-sky-300/20 to-sky-500/5 border-sky-300/30',
+                  'from-emerald-300/20 to-emerald-500/5 border-emerald-300/30',
+                ];
+                return (
+                  <TiltCard
+                    key={m.label}
+                    maxTiltX={5}
+                    maxTiltY={6}
+                    className={`rounded-[22px] liquid-glass-subtle bg-gradient-to-br ${accents[mIdx % 3]} p-6 space-y-2.5`}
+                  >
+                    <div className="font-mono text-[11px] tracking-wider text-[#d4d8e2]/85 uppercase">
+                      {m.label}
+                    </div>
+                    <div className="font-heading text-4xl sm:text-5xl font-extrabold text-white tabular-nums leading-none">
+                      <span className="inline-flex items-baseline" dir="ltr">
+                        <span data-count-to={m.num} data-count-decimals={m.decimals || 0}>
+                          {m.num}
+                        </span>
+                        <span className="text-2xl sm:text-3xl font-normal text-white/75 ml-1">
+                          {m.suffix}
+                        </span>
                       </span>
-                      <span className="text-2xl sm:text-3xl font-normal text-[#888f9c] ml-1">
-                        {m.suffix}
-                      </span>
-                    </span>
-                  </div>
-                  <div className="text-xs text-[#767c89] pt-1">{m.sub}</div>
-                </div>
-              ))}
+                    </div>
+                    <div className="text-xs text-[#c7ccd6] pt-1">{m.sub}</div>
+                  </TiltCard>
+                );
+              })}
             </div>
           </div>
         </section>
 
-        {/* 4. THE OLD WAY — PINNED SCROLL-JACKING STORYTELLING SCENE */}
+        {/* 4. THE OLD WAY — PINNED SCROLL-JACKING + SWISS RULER + 3D FLIPPING LIQUID CARD */}
         <section
           id="old-way"
           data-old-way-pin
-          className="relative min-h-[100dvh] bg-[#060709] border-t border-white/[0.06] py-20 lg:py-24 px-5 sm:px-8 flex flex-col justify-center overflow-hidden"
+          className="relative min-h-[100dvh] bg-transparent border-t border-white/[0.08] py-20 lg:py-24 px-5 sm:px-8 flex flex-col justify-center overflow-hidden"
         >
           <div className="max-w-6xl mx-auto w-full">
-            {/* Top Centered Heading */}
-            <div className="text-center max-w-2xl mx-auto mb-12 lg:mb-14 space-y-3">
+            <div className="text-center max-w-2xl mx-auto mb-10 lg:mb-12 space-y-3">
               <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
                 {t.oldWay.eyebrow}
               </span>
-              <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+              <h2 className={`font-heading text-3xl sm:text-5xl font-extrabold text-white ${isRtl ? 'leading-[1.3]' : 'leading-tight'}`}>
                 {t.oldWay.headline}
               </h2>
               <p className="text-xs sm:text-sm text-[#767c89]">{t.oldWay.sub}</p>
             </div>
 
-            {/* Split: Left/Start Steps + Right/End Rotating Orbital Dial */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-              {/* Step Cards */}
-              <div className="lg:col-span-7 space-y-3" data-testid="old-way-steps">
+              {/* Step Tilt Cards */}
+              <div className="lg:col-span-6 space-y-3" data-testid="old-way-steps">
                 {t.oldWay.steps.map((step, idx) => {
                   const isActive = idx === activeOldStep;
                   return (
-                    <button
+                    <TiltCard
                       key={step.code}
+                      as="button"
                       type="button"
+                      maxTiltX={4}
+                      maxTiltY={5}
                       onClick={() => setActiveOldStep(idx)}
                       data-old-step={idx}
-                      className={`w-full text-start p-4 sm:p-5 rounded-xl border transition-all duration-300 cursor-pointer ${
+                      className={`w-full text-start p-4 sm:p-5 rounded-2xl transition-all duration-300 cursor-pointer flex items-center gap-4 ${
                         isActive
-                          ? 'bg-[#0e1015] border-white/25 shadow-[0_14px_40px_rgba(0,0,0,0.65)] scale-[1.01]'
-                          : 'bg-transparent border-white/[0.05] opacity-45 hover:opacity-80'
+                          ? 'liquid-glass'
+                          : 'liquid-glass-subtle opacity-60 hover:opacity-95'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-3 mb-1.5">
-                        <div className="flex items-center gap-3">
-                          <span
-                            className={`font-mono text-xs ${
-                              isActive ? 'text-[#57c1ff]' : 'text-[#767c89]'
-                            }`}
-                            dir="ltr"
-                          >
-                            {step.code}
-                          </span>
-                          <span className="font-heading text-sm sm:text-base font-bold text-white">
-                            {step.title}
-                          </span>
-                        </div>
-                        {isActive && (
-                          <span className="hidden sm:inline-block font-mono text-[10px] px-2.5 py-0.5 rounded-full bg-white/10 text-white">
-                            {step.nodeTag}
-                          </span>
-                        )}
+                      <div className="w-12 h-12 rounded-xl overflow-hidden border border-white/15 bg-[#060709] shrink-0">
+                        <img src={step.image} alt={step.title} className="w-full h-full object-cover" />
                       </div>
-                      <p className="text-xs sm:text-sm text-[#b4b9c4] leading-relaxed">
-                        {step.desc}
-                      </p>
-                      {isActive && (
-                        <div className="mt-3 pt-2.5 border-t border-white/10 text-[11px] font-mono text-[#57c1ff]">
-                          {step.statusLabel}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-2.5">
+                            <span className={`font-mono text-xs ${isActive ? 'text-[#57c1ff]' : 'text-[#767c89]'}`} dir="ltr">
+                              {step.code}
+                            </span>
+                            <span className="font-heading text-sm sm:text-base font-bold text-white truncate">
+                              {step.title}
+                            </span>
+                          </div>
+                          {isActive && (
+                            <span className="hidden sm:inline-block font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white shrink-0">
+                              {step.nodeTag}
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </button>
+                        <p className="text-xs text-[#b4b9c4] leading-relaxed line-clamp-2">
+                          {step.desc}
+                        </p>
+                      </div>
+                    </TiltCard>
                   );
                 })}
               </div>
 
-              {/* Rotating Dark Orbital Dial (Exact Reference Vibe) */}
-              <div className="lg:col-span-5 flex flex-col items-center justify-center">
-                <div className="relative w-72 h-72 sm:w-80 sm:h-80 rounded-full border border-white/10 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0%,rgba(12,13,16,0.95)_62%,#060709_100%)] flex items-center justify-center shadow-[0_30px_90px_rgba(0,0,0,0.9)]">
-                  {/* Subtle Dotted Orbit Ring */}
-                  <div className="absolute inset-4 rounded-full border border-dashed border-white/10 pointer-events-none" />
-
-                  {/* Rotating Orbit Arm */}
-                  <div
-                    className="absolute inset-0 transition-transform duration-700 ease-[cubic-bezier(0.32,0.72,0,1)]"
-                    style={{ transform: `rotate(${activeOldStep * 90}deg)` }}
-                  >
-                    {[0, 90, 180, 270].map((angle, idx) => {
-                      const active = idx === activeOldStep;
-                      return (
-                        <div
-                          key={angle}
-                          style={{
-                            transform: `rotate(${angle}deg) translateY(-136px) rotate(${-angle - activeOldStep * 90}deg)`,
-                          }}
-                          className={`absolute top-1/2 left-1/2 -ml-5 -mt-5 w-10 h-10 rounded-xl border flex items-center justify-center transition-all duration-300 ${
-                            active
-                              ? 'bg-white text-[#060709] border-white shadow-[0_0_24px_rgba(255,255,255,0.35)] scale-110'
-                              : 'bg-[#121419] text-[#767c89] border-white/15'
-                          }`}
-                        >
-                          <span className="font-mono text-[10px] font-bold">0{idx + 1}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Center Active Hub */}
-                  <div className="relative z-10 w-32 h-32 rounded-full bg-[#0b0c0f] border border-white/15 flex flex-col items-center justify-center text-center px-3 shadow-inner">
-                    <span className="font-mono text-[10px] text-[#767c89] uppercase">
-                      {t.oldWay.dialCenterLabel}
-                    </span>
-                    <span className="font-mono text-lg font-bold text-white mt-1" dir="ltr">
-                      {activeOldItem.code}
-                    </span>
-                    <span className="font-mono text-[10px] text-[#57c1ff] mt-0.5">
-                      {activeOldItem.nodeTag}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Scrub Progress Indicator */}
-                <div className="w-48 mt-6 space-y-2">
-                  <div className="h-0.5 w-full bg-white/10 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-white transition-all duration-150"
-                      style={{ width: `${Math.max(12, Math.round(oldWayProgress * 100 || (activeOldStep + 1) * 25))}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between font-mono text-[10px] text-[#767c89]" dir="ltr">
-                    <span>01</span>
-                    <span>02</span>
-                    <span>03</span>
-                    <span>04</span>
-                  </div>
-                </div>
+              {/* 3D Flipping Card Stage */}
+              <div className="lg:col-span-6">
+                <OldWayFlipCard
+                  steps={t.oldWay.steps}
+                  activeStep={activeOldStep}
+                  progress={oldWayProgress}
+                  cardLabel={t.oldWay.cardLabel}
+                  isRtl={isRtl}
+                />
               </div>
             </div>
           </div>
         </section>
 
-        {/* 5. MEET AUTOTELE — ISOMETRIC FLOATING TILE ARCHITECTURE */}
-        <section id="isometric" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+        {/* 5. MEET AUTOTELE — ISOMETRIC FLOATING ARCHITECTURE */}
+        <section id="isometric" className="bg-transparent border-t border-white/[0.08] py-24 sm:py-32 px-5 sm:px-8">
           <div className="max-w-6xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-14 space-y-3" data-reveal>
               <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
                 {t.isometric.eyebrow}
               </span>
-              <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+              <h2 className={`font-heading text-3xl sm:text-5xl font-extrabold text-white ${isRtl ? 'leading-[1.3]' : 'leading-tight'}`}>
                 {t.isometric.headline}
               </h2>
               <p className="text-xs sm:text-sm text-[#767c89]">{t.isometric.hint}</p>
@@ -1470,67 +1665,48 @@ const AutoTeleAwwwardsLanding = () => {
           </div>
         </section>
 
-        {/* 6. CORE MODULES — 2x2 CROSSHAIR ARCHITECTURAL GRID */}
-        <section className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+        {/* 6. CORE MODULES — APPLE 3D VISUAL CARDS WITH 3D TILT */}
+        <section className="bg-transparent border-t border-white/[0.08] py-24 sm:py-32 px-5 sm:px-8">
           <div className="max-w-6xl mx-auto">
-            <div className="text-center max-w-2xl mx-auto mb-16 space-y-3" data-reveal>
+            <div className="text-center max-w-2xl mx-auto mb-14 space-y-3" data-reveal>
               <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
                 {t.modules.eyebrow}
               </span>
-              <h2 className="font-heading text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+              <h2 className={`font-heading text-3xl sm:text-5xl font-extrabold text-white ${isRtl ? 'leading-[1.3]' : 'leading-tight'}`}>
                 {t.modules.headline}
               </h2>
             </div>
 
-            {/* 2x2 Crosshair Layout */}
-            <div className="relative grid grid-cols-1 md:grid-cols-2 border border-white/10 rounded-2xl overflow-hidden bg-[#090a0d]" data-reveal>
-              {/* Glowing Crosshair Center Dot */}
-              <div className="hidden md:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_20px_rgba(255,255,255,0.85)] z-20 pointer-events-none" />
-
-              {t.modules.items.map((mod, idx) => (
-                <div
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5" data-reveal>
+              {t.modules.items.map((mod) => (
+                <TiltCard
                   key={mod.id}
-                  onMouseMove={handleSpotlightMove}
-                  className={`arch-card border-0 rounded-none p-8 sm:p-10 flex flex-col justify-between gap-8 ${
-                    idx < 2 ? 'border-b border-white/10' : ''
-                  } ${idx % 2 === 0 ? (isRtl ? 'md:border-l border-white/10' : 'md:border-r border-white/10') : ''}`}
+                  className="arch-card rounded-[24px] p-6 sm:p-8 flex flex-col justify-between gap-6 group"
                 >
-                  {/* Dark Sculpted Mini Telemetry Graphic */}
-                  <div className="h-28 rounded-xl bg-[#060709] border border-white/[0.07] p-4 flex items-center justify-between">
-                    <div className="w-11 h-11 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-white">
-                      {idx === 0 && <Icons.Layers />}
-                      {idx === 1 && <Icons.Trash />}
-                      {idx === 2 && <Icons.Shield />}
-                      {idx === 3 && <Icons.Terminal />}
-                    </div>
-                    <div className="flex items-end gap-1.5 h-12" dir="ltr">
-                      {[38, 65, 50, 88, 72, 95].map((h, bIdx) => (
-                        <span
-                          key={bIdx}
-                          style={{ height: `${h}%` }}
-                          className={`w-2 rounded-sm ${
-                            bIdx === 5 ? 'bg-white' : 'bg-white/20'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 text-center md:text-start">
-                    <span className="font-mono text-[10px] tracking-[0.2em] text-[#57c1ff] uppercase">
+                  {/* Bespoke Apple 3D Render Visual */}
+                  <div className="relative h-56 sm:h-64 rounded-2xl overflow-hidden bg-[#060709] border border-white/[0.08] flex items-center justify-center">
+                    <img
+                      src={mod.image}
+                      alt={mod.title}
+                      className="w-full h-full object-cover apple-art-mask group-hover:scale-105 transition-transform duration-700 ease-out"
+                    />
+                    <span className="absolute top-3 left-3 font-mono text-[10px] tracking-widest uppercase px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-[#b4b9c4]">
                       {mod.tag}
                     </span>
-                    <h3 className="font-heading text-xl font-bold text-white">{mod.title}</h3>
-                    <p className="text-xs sm:text-sm text-[#767c89] leading-relaxed">{mod.desc}</p>
                   </div>
-                </div>
+
+                  <div className="space-y-2">
+                    <h3 className="font-heading text-xl font-bold text-white">{mod.title}</h3>
+                    <p className="text-xs sm:text-sm text-[#9ca3af] leading-relaxed">{mod.desc}</p>
+                  </div>
+                </TiltCard>
               ))}
             </div>
           </div>
         </section>
 
-        {/* 7. READY-TO-RUN WORKFLOWS (3x2 /001../006 BENTO MATRIX) */}
-        <section id="workflows" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+        {/* 7. READY-TO-RUN WORKFLOWS (3x2 /001../006 ALL WITH 3D TILT) */}
+        <section id="workflows" className="bg-transparent border-t border-white/[0.08] py-24 sm:py-32 px-5 sm:px-8">
           <div className="max-w-6xl mx-auto">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-12" data-reveal>
               <div className="space-y-2 max-w-2xl">
@@ -1550,16 +1726,20 @@ const AutoTeleAwwwardsLanding = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" data-reveal>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5" data-reveal>
               {t.workflows.items.map((wf) => (
-                <div
+                <TiltCard
                   key={wf.code}
-                  onMouseMove={handleSpotlightMove}
-                  className="arch-card rounded-2xl p-6 flex flex-col justify-between gap-6"
+                  className="arch-card rounded-[22px] p-6 flex flex-col justify-between gap-6"
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-[11px] text-[#767c89]" dir="ltr">{wf.code}</span>
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-white/[0.06] border border-white/15 flex items-center justify-center text-white">
+                          {renderWorkflowIcon(wf.icon)}
+                        </div>
+                        <span className="font-mono text-[11px] text-[#767c89]" dir="ltr">{wf.code}</span>
+                      </div>
                       <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-white" dir="ltr">
                         {wf.cmd}
                       </span>
@@ -1573,18 +1753,18 @@ const AutoTeleAwwwardsLanding = () => {
                   <button
                     type="button"
                     onClick={() => setSimWorkflow(wf)}
-                    className="w-full py-2.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.09] text-xs font-mono text-[#f4f5f7] transition-colors cursor-pointer"
+                    className="w-full py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.1] text-xs font-mono text-[#f4f5f7] transition-colors cursor-pointer"
                   >
                     {t.workflows.useTemplate}
                   </button>
-                </div>
+                </TiltCard>
               ))}
             </div>
           </div>
         </section>
 
-        {/* 8. TRANSPARENT PRICING MATRIX */}
-        <section id="pricing" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
+        {/* 8. TRANSPARENT PRICING MATRIX (ALL WITH 3D TILT) */}
+        <section id="pricing" className="bg-transparent border-t border-white/[0.08] py-24 sm:py-32 px-5 sm:px-8">
           <div className="max-w-6xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-14 space-y-3" data-reveal>
               <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
@@ -1596,13 +1776,12 @@ const AutoTeleAwwwardsLanding = () => {
               <p className="text-sm text-[#767c89]">{t.pricing.sub}</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" data-reveal>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch" data-reveal>
               {t.pricing.plans.map((plan) => (
-                <div
+                <TiltCard
                   key={plan.id}
-                  onMouseMove={handleSpotlightMove}
-                  className={`arch-card rounded-2xl p-6 flex flex-col justify-between ${
-                    plan.featured ? 'border-white/40 ring-1 ring-white/20 bg-[#101218]' : ''
+                  className={`arch-card rounded-[24px] p-6 flex flex-col justify-between ${
+                    plan.featured ? 'border-white/40 ring-1 ring-white/25 bg-[#111319]' : ''
                   }`}
                 >
                   <div>
@@ -1646,15 +1825,15 @@ const AutoTeleAwwwardsLanding = () => {
                   >
                     {plan.cta}
                   </button>
-                </div>
+                </TiltCard>
               ))}
             </div>
           </div>
         </section>
 
-        {/* 9. STICKY SPLIT FAQ ACCORDION (Exact Oliviera Split Pattern) */}
-        <section id="faq" className="bg-[#060709] border-t border-white/[0.06] py-24 sm:py-32 px-5 sm:px-8">
-          <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+        {/* 9. STICKY SPLIT FAQ ACCORDION (LIQUID GLASS CONTAINER) */}
+        <section id="faq" className="bg-transparent border-t border-white/[0.08] py-24 sm:py-32 px-5 sm:px-8">
+          <div className="max-w-6xl mx-auto rounded-[28px] liquid-glass p-7 sm:p-12 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
             <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
               <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
                 {t.faq.eyebrow}
@@ -1703,7 +1882,7 @@ const AutoTeleAwwwardsLanding = () => {
         </section>
 
         {/* 10. CLOSING OBSCURED MONOCHROME CTA */}
-        <section className="relative overflow-hidden bg-[#060709] border-t border-white/[0.06] py-28 sm:py-36 px-5 sm:px-8 text-center">
+        <section className="relative overflow-hidden bg-transparent border-t border-white/[0.08] py-28 sm:py-36 px-5 sm:px-8 text-center">
           <video
             autoPlay
             loop
@@ -1713,9 +1892,9 @@ const AutoTeleAwwwardsLanding = () => {
           >
             <source src="hero.mp4" type="video/mp4" />
           </video>
-          <div className="absolute inset-0 bg-gradient-to-b from-[#060709] via-[#060709]/70 to-[#060709] pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#07090d]/85 via-[#07090d]/60 to-[#07090d]/90 pointer-events-none" />
 
-          <div className="relative z-10 max-w-2xl mx-auto space-y-6" data-reveal>
+          <div className="relative z-10 max-w-2xl mx-auto rounded-[28px] liquid-glass p-8 sm:p-12 space-y-6" data-reveal>
             <span className="font-mono text-[11px] tracking-[0.22em] text-[#767c89] uppercase">
               {t.closing.eyebrow}
             </span>
@@ -1742,8 +1921,8 @@ const AutoTeleAwwwardsLanding = () => {
         </section>
       </main>
 
-      {/* 11. Minimalist Footer */}
-      <footer className="border-t border-white/[0.08] bg-[#060709] py-12 px-5 sm:px-8">
+      {/* 11. Minimalist Liquid Glass Footer */}
+      <footer className="relative z-10 border-t border-white/[0.12] liquid-glass-subtle py-12 px-5 sm:px-8">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
           <div className="space-y-2">
             <div className="flex items-center gap-2.5">
