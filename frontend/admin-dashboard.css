@@ -1331,6 +1331,44 @@ body.admin-body {
   padding: 28px;
 }
 
+.admin-body #tab-broadcast input:not([type="file"]),
+.admin-body #tab-broadcast textarea,
+.admin-body #tab-broadcast select {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 12px !important;
+  color: var(--adm-text-1) !important;
+}
+
+.admin-body .troubleshoot-card {
+  background: var(--adm-glass-surface) !important;
+  border: var(--adm-border-strong) !important;
+  border-right: 4px solid var(--adm-cyan) !important;
+  border-radius: 22px !important;
+  padding: 24px 26px !important;
+  margin-top: 24px !important;
+  backdrop-filter: var(--adm-glass-blur) !important;
+}
+
+.admin-body .troubleshoot-actions-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+}
+
+.admin-body .troubleshoot-actions-grid > * {
+  background: rgba(255, 255, 255, 0.055) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 16px !important;
+  padding: 16px 18px !important;
+}
+
+@media (max-width: 900px) {
+  .admin-body .troubleshoot-actions-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 .admin-body .services-health-grid,
 .admin-body .admin-alerts-grid {
   display: grid !important;

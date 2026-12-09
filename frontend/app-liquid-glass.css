@@ -1,0 +1,507 @@
+/* ==========================================================================
+   AUTOTELE CLIENT SAAS APP — APPLE LIQUID GLASS ARCHITECTURE (v1.0.0)
+   Scoped cleanly under body.app-liquid-body so /admin and / remain isolated.
+   Preserves 100% of DOM IDs, JS hooks, modals, and hidden state rules.
+   ========================================================================== */
+
+:root {
+  --app-lg-canvas: #070a10;
+  --app-lg-surface: linear-gradient(
+    148deg,
+    rgba(255, 255, 255, 0.115) 0%,
+    rgba(255, 255, 255, 0.035) 52%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  --app-lg-subtle: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(255, 255, 255, 0.025) 55%,
+    rgba(255, 255, 255, 0.055) 100%
+  );
+  --app-lg-blur: blur(26px) saturate(165%);
+  --app-lg-border: 1px solid rgba(255, 255, 255, 0.18);
+  --app-lg-border-strong: 1px solid rgba(255, 255, 255, 0.30);
+  --app-lg-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.05),
+    0 22px 54px -18px rgba(0, 0, 0, 0.72);
+  --app-lg-text-1: #f8fafc;
+  --app-lg-text-2: #dce4f0;
+  --app-lg-text-3: #a6b4ca;
+}
+
+/* 1. Calm Eye-Friendly Ambient Liquid Backdrop */
+html:has(body.app-liquid-body),
+body.app-liquid-body {
+  background-color: var(--app-lg-canvas) !important;
+  background-image:
+    radial-gradient(62% 48% at 15% 12%, rgba(120, 152, 196, 0.22) 0%, transparent 64%),
+    radial-gradient(56% 45% at 86% 20%, rgba(87, 193, 255, 0.16) 0%, transparent 60%),
+    radial-gradient(58% 48% at 28% 80%, rgba(86, 104, 140, 0.15) 0%, transparent 68%),
+    radial-gradient(50% 44% at 80% 85%, rgba(155, 120, 96, 0.12) 0%, transparent 62%) !important;
+  background-attachment: fixed !important;
+  color: var(--app-lg-text-1) !important;
+  font-family: 'Cairo', 'IBM Plex Sans Arabic', 'Tajawal', system-ui, sans-serif !important;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 2. Auth & Signup Liquid Glass Cards */
+body.app-liquid-body #auth-view,
+body.app-liquid-body #signup-view {
+  background: transparent !important;
+  padding: 28px 18px !important;
+}
+
+body.app-liquid-body .auth-card {
+  background: var(--app-lg-surface) !important;
+  border: var(--app-lg-border-strong) !important;
+  border-radius: 26px !important;
+  padding: 36px 32px 30px !important;
+  backdrop-filter: var(--app-lg-blur) !important;
+  -webkit-backdrop-filter: var(--app-lg-blur) !important;
+  box-shadow: var(--app-lg-shadow), 0 32px 84px -18px rgba(0, 0, 0, 0.85) !important;
+}
+
+body.app-liquid-body .auth-title {
+  font-size: 22px !important;
+  font-weight: 800 !important;
+  color: var(--app-lg-text-1) !important;
+  margin-bottom: 8px !important;
+}
+
+body.app-liquid-body .auth-subtitle {
+  font-size: 13.5px !important;
+  color: var(--app-lg-text-3) !important;
+  line-height: 1.55 !important;
+  margin-bottom: 24px !important;
+}
+
+body.app-liquid-body .auth-card .input-group {
+  margin-bottom: 18px !important;
+}
+
+body.app-liquid-body .auth-card label {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: var(--app-lg-text-2) !important;
+  margin-bottom: 8px !important;
+}
+
+/* 3. Desktop Sidebar, Topbar, Mobile Bar & Drawer */
+body.app-liquid-body .app-shell,
+body.app-liquid-body .dashboard-layout {
+  background: transparent !important;
+}
+
+body.app-liquid-body .desktop-sidebar.app-sidebar,
+body.app-liquid-body aside.sidebar {
+  background: linear-gradient(175deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 100%) !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.16) !important;
+  backdrop-filter: var(--app-lg-blur) !important;
+  -webkit-backdrop-filter: var(--app-lg-blur) !important;
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.1), -10px 0 36px rgba(0, 0, 0, 0.42) !important;
+}
+
+body.app-liquid-body .sidebar-nav {
+  padding: 16px 12px !important;
+  gap: 6px !important;
+}
+
+body.app-liquid-body .sidebar-nav .nav-tab {
+  border-radius: 13px !important;
+  padding: 11px 14px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  color: var(--app-lg-text-3) !important;
+  border: 1px solid transparent !important;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+body.app-liquid-body .sidebar-nav .nav-tab:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+
+body.app-liquid-body .sidebar-nav .nav-tab.active {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08)) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 10px 24px -10px rgba(0, 0, 0, 0.65) !important;
+}
+
+body.app-liquid-body .app-topbar.desktop-topbar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16) !important;
+  backdrop-filter: var(--app-lg-blur) !important;
+  -webkit-backdrop-filter: var(--app-lg-blur) !important;
+  padding: 12px 28px !important;
+  min-height: 66px !important;
+}
+
+body.app-liquid-body .mobile-app-bar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04)) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(24px) saturate(160%) !important;
+}
+
+body.app-liquid-body .mobile-nav-drawer {
+  background: linear-gradient(160deg, rgba(22, 28, 42, 0.9), rgba(10, 14, 22, 0.95)) !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.2) !important;
+  backdrop-filter: blur(28px) saturate(165%) !important;
+}
+
+body.app-liquid-body .mobile-bottom-nav {
+  background: linear-gradient(180deg, rgba(20, 26, 38, 0.85), rgba(10, 14, 22, 0.95)) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(24px) saturate(160%) !important;
+}
+
+/* 4. Generous Content Area Breathing Space & Clear Typography */
+body.app-liquid-body .content-area {
+  padding: 32px 36px 72px !important;
+  max-width: 1460px !important;
+  margin: 0 auto !important;
+  width: 100% !important;
+}
+
+body.app-liquid-body .panel-header {
+  margin-bottom: 24px !important;
+}
+
+body.app-liquid-body .panel-title {
+  font-size: 24px !important;
+  font-weight: 800 !important;
+  line-height: 1.35 !important;
+  color: #ffffff !important;
+  margin-bottom: 6px !important;
+}
+
+body.app-liquid-body .panel-subtitle {
+  font-size: 14px !important;
+  color: var(--app-lg-text-3) !important;
+  line-height: 1.55 !important;
+}
+
+/* 5. Universal Liquid Glass Cards Across /app */
+body.app-liquid-body .card,
+body.app-liquid-body #campaign-panel-card,
+body.app-liquid-body #active-ads-stream-card,
+body.app-liquid-body .scheduled-tasks-card,
+body.app-liquid-body .finished-tasks-card,
+body.app-liquid-body .stat-card,
+body.app-liquid-body .profile-card,
+body.app-liquid-body .price-card,
+body.app-liquid-body #channel-picker-container {
+  background: var(--app-lg-surface) !important;
+  border: var(--app-lg-border) !important;
+  border-radius: 22px !important;
+  backdrop-filter: var(--app-lg-blur) !important;
+  -webkit-backdrop-filter: var(--app-lg-blur) !important;
+  box-shadow: var(--app-lg-shadow) !important;
+  transition: border-color 0.22s ease, transform 0.22s ease, box-shadow 0.22s ease !important;
+}
+
+body.app-liquid-body .card:not(.campaign-panel-card):not(.subscription-summary-card):hover,
+body.app-liquid-body .price-card:hover {
+  border-color: rgba(255, 255, 255, 0.3) !important;
+}
+
+body.app-liquid-body #campaign-panel-card,
+body.app-liquid-body #active-ads-stream-card,
+body.app-liquid-body .scheduled-tasks-card,
+body.app-liquid-body .finished-tasks-card,
+body.app-liquid-body .profile-card {
+  padding: 26px 28px !important;
+}
+
+body.app-liquid-body #active-ads-stream-card,
+body.app-liquid-body .scheduled-tasks-card,
+body.app-liquid-body .finished-tasks-card {
+  margin-top: 26px !important;
+}
+
+body.app-liquid-body .campaign-panel-header-wrap {
+  margin-bottom: 22px !important;
+  padding-bottom: 18px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+body.app-liquid-body .panel-heading {
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  color: #ffffff !important;
+  margin-bottom: 4px !important;
+}
+
+body.app-liquid-body .panel-desc {
+  font-size: 13.5px !important;
+  color: var(--app-lg-text-3) !important;
+  line-height: 1.55 !important;
+}
+
+/* Integrated Summary Capsule Bar & Campaign Header */
+body.app-liquid-body .campaign-panel-header-wrap {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap !important;
+  gap: 16px !important;
+  margin-bottom: 24px !important;
+  padding-bottom: 20px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+body.app-liquid-body .campaign-panel-header-wrap .subscription-summary-card,
+body.app-liquid-body .account-status-bar.compact-dashboard-summary-bar {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  flex-wrap: wrap !important;
+  flex: 0 1 auto !important;
+  background: rgba(255, 255, 255, 0.075) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 999px !important;
+  padding: 8px 16px !important;
+  margin: 0 !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  gap: 10px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 8px 24px -10px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Account & Engine Subtabs Bar — macOS Segmented Liquid Pill */
+body.app-liquid-body .subtabs-nav-bar {
+  background: var(--app-lg-subtle) !important;
+  border: var(--app-lg-border) !important;
+  border-radius: 18px !important;
+  padding: 6px !important;
+  display: inline-flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  gap: 6px !important;
+  margin-bottom: 24px !important;
+  backdrop-filter: var(--app-lg-blur) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+body.app-liquid-body .subtab-btn {
+  border-radius: 13px !important;
+  padding: 10px 18px !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: var(--app-lg-text-2) !important;
+}
+
+body.app-liquid-body .subtab-btn.active {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.09)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4) !important;
+}
+
+/* Sidebar User Meta Readability */
+body.app-liquid-body .sidebar-header .user-info {
+  gap: 12px !important;
+  align-items: center !important;
+}
+
+body.app-liquid-body .sidebar-header .user-meta {
+  min-width: 0;
+  flex: 1;
+  gap: 5px !important;
+}
+
+body.app-liquid-body .sidebar-header .user-meta > div:last-child {
+  flex-wrap: wrap !important;
+  row-gap: 6px !important;
+  column-gap: 10px !important;
+  margin-top: 2px !important;
+}
+
+body.app-liquid-body .sidebar-header #user-plan-badge {
+  white-space: nowrap !important;
+  font-size: 10.5px !important;
+  padding: 3px 9px !important;
+  border-radius: 999px !important;
+}
+
+body.app-liquid-body .sidebar-header #btn-logout-mobile {
+  white-space: nowrap !important;
+  text-decoration: none !important;
+  opacity: 0.9;
+}
+
+body.app-liquid-body .plan-features li {
+  line-height: 1.65 !important;
+  margin-bottom: 10px !important;
+}
+
+/* 6. Comfortable Eye-Friendly Forms, Selects & Textareas */
+body.app-liquid-body #web-campaign-form {
+  gap: 20px !important;
+}
+
+body.app-liquid-body .form-label,
+body.app-liquid-body .input-group label {
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: var(--app-lg-text-2) !important;
+  margin-bottom: 8px !important;
+  line-height: 1.5 !important;
+}
+
+body.app-liquid-body input[type="text"],
+body.app-liquid-body input[type="email"],
+body.app-liquid-body input[type="password"],
+body.app-liquid-body input[type="number"],
+body.app-liquid-body input[type="tel"],
+body.app-liquid-body select,
+body.app-liquid-body textarea,
+body.app-liquid-body .form-control {
+  background: rgba(255, 255, 255, 0.065) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 13px !important;
+  padding: 12px 15px !important;
+  color: #f8fafc !important;
+  font-size: 14px !important;
+  font-family: inherit !important;
+  line-height: 1.55 !important;
+  backdrop-filter: blur(14px) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease !important;
+}
+
+body.app-liquid-body select option {
+  background-color: #0d1320 !important;
+  color: #f8fafc !important;
+}
+
+body.app-liquid-body input:focus,
+body.app-liquid-body select:focus,
+body.app-liquid-body textarea:focus,
+body.app-liquid-body .form-control:focus {
+  outline: none !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-color: rgba(87, 193, 255, 0.65) !important;
+  box-shadow: 0 0 0 4px rgba(87, 193, 255, 0.16) !important;
+}
+
+/* 7. Tactile Apple Liquid Glass Pill Buttons */
+body.app-liquid-body .btn {
+  border-radius: 9999px !important;
+  font-weight: 700 !important;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background 0.2s ease !important;
+}
+
+body.app-liquid-body .btn-primary {
+  background: linear-gradient(180deg, #ffffff 0%, #e5eaf2 100%) !important;
+  color: #070a10 !important;
+  border: 1px solid #ffffff !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 8px 24px rgba(0, 0, 0, 0.38) !important;
+}
+
+body.app-liquid-body .btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px) !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 12px 30px rgba(255, 255, 255, 0.22) !important;
+}
+
+body.app-liquid-body .btn-secondary {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+
+body.app-liquid-body .btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15) !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
+}
+
+body.app-liquid-body .btn-success {
+  background: linear-gradient(148deg, rgba(52, 211, 153, 0.9), rgba(16, 185, 129, 0.95)) !important;
+  color: #041d15 !important;
+  border: 1px solid rgba(167, 243, 208, 0.6) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 24px rgba(16, 185, 129, 0.28) !important;
+}
+
+/* 8. Pricing & Exchange Grids */
+body.app-liquid-body .pricing-grid {
+  gap: 20px !important;
+}
+
+body.app-liquid-body .price-card {
+  padding: 26px 24px !important;
+}
+
+body.app-liquid-body .price-card.popular {
+  background: linear-gradient(148deg, rgba(87, 193, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 55%, rgba(56, 189, 248, 0.08) 100%) !important;
+  border-color: rgba(87, 193, 255, 0.45) !important;
+}
+
+body.app-liquid-body .price-card.gold {
+  background: linear-gradient(148deg, rgba(251, 191, 36, 0.15) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(245, 158, 11, 0.08) 100%) !important;
+  border-color: rgba(251, 191, 36, 0.38) !important;
+}
+
+/* 9. Notification Dropdown & Modals */
+body.app-liquid-body .notif-dropdown {
+  background: linear-gradient(155deg, rgba(24, 32, 48, 0.92), rgba(11, 16, 26, 0.96)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 20px !important;
+  backdrop-filter: blur(28px) saturate(165%) !important;
+  box-shadow: var(--app-lg-shadow), 0 28px 64px rgba(0, 0, 0, 0.85) !important;
+}
+
+body.app-liquid-body .notif-header {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+body.app-liquid-body .btn-notif-bell {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-radius: 999px !important;
+  color: #f8fafc !important;
+}
+
+body.app-liquid-body .modal-overlay {
+  background: rgba(4, 7, 14, 0.68) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+body.app-liquid-body .modal-card,
+body.app-liquid-body .modal-content {
+  background: linear-gradient(148deg, rgba(26, 34, 50, 0.88) 0%, rgba(12, 17, 27, 0.95) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  border-radius: 26px !important;
+  backdrop-filter: blur(32px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(165%) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38), 0 32px 84px rgba(0, 0, 0, 0.85) !important;
+}
+
+/* 10. Responsive Adjustments */
+@media (max-width: 1024px) {
+  body.app-liquid-body .content-area {
+    padding: 18px 16px 88px !important;
+  }
+  body.app-liquid-body #campaign-panel-card,
+  body.app-liquid-body #active-ads-stream-card,
+  body.app-liquid-body .scheduled-tasks-card,
+  body.app-liquid-body .finished-tasks-card,
+  body.app-liquid-body .profile-card {
+    padding: 20px 18px !important;
+  }
+  body.app-liquid-body .campaign-panel-header-wrap .subscription-summary-card,
+  body.app-liquid-body .account-status-bar.compact-dashboard-summary-bar {
+    width: 100% !important;
+    border-radius: 16px !important;
+    padding: 10px 12px !important;
+    justify-content: center !important;
+    gap: 8px !important;
+  }
+}
