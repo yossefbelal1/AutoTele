@@ -500,15 +500,39 @@ class TestPublishingPathsAndDBCompatibility:
                 "new_content_announcements", "weekly_daily_market_prep", "gifts_unexpected_opportunities"
             }
 
-    def test_all_worker_publishing_paths_pass_context_and_limits(self):
+    def test_all_worker_publishing_paths_pass_context_and_preserve_custom_text(self):
         with open(os.path.join(os.path.dirname(__file__), "..", "worker.py"), "r", encoding="utf-8") as wf:
             src = wf.read()
         # Verify publishing_chat_id is passed at timed/single/bulk/wave paths (4+ call sites)
         assert src.count("publishing_chat_id=") >= 5
-        # Verify direct custom text paths enforce length limits
-        assert src.count("enforce_limits=True") >= 3
+        # Verify direct custom text and user template paths preserve user formatting without truncation
+        assert src.count("enforce_limits=False") >= 4
         # Verify real join event handlers invoke conversion attribution
         assert src.count("attribute_destination_join_conversion(") >= 2
+
+    def test_custom_multiline_ad_text_and_multiple_links_preserved_verbatim(self):
+        """Regression test: explicit multi-line custom ads with multiple links must never be truncated or merged."""
+        custom_body = (
+            "القناة مجانيه لوجه الله ❤\n"
+            "لا نريد منك المال❌❌\n"
+            "فقط انضم و كن مستعد لكسب الارباح 💥🔥\n\n"
+            "نضم بسرعه لتعويض خسارتك"
+        )
+        links = (
+            "https://t.me/+-nNMxbMlFK45NTE0\n"
+            "https://t.me/+zRDPthh7kHUzMWVk\n"
+            "https://t.me/+J2xt-BzE_i04Mjdk"
+        )
+        rendered = format_user_template(
+            template=custom_body,
+            title="القنوات المستهدفة",
+            link=links,
+            enforce_limits=False,
+        )
+        assert "القناة مجانيه لوجه الله ❤\nلا نريد منك المال❌❌\nفقط انضم و كن مستعد لكسب الارباح 💥🔥\n\nنضم بسرعه لتعويض خسارتك" in rendered
+        assert "https://t.me/+-nNMxbMlFK45NTE0" in rendered
+        assert "https://t.me/+zRDPthh7kHUzMWVk" in rendered
+        assert "https://t.me/+J2xt-BzE_i04Mjdk" in rendered
 
     def test_duplicate_channel_prefix_is_cleaned_automatically(self):
         rendered = render_ad_template(

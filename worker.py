@@ -1425,7 +1425,7 @@ async def get_formatted_ad_message(
                 publishing_channel_title=publishing_channel_title,
                 destination_chat_id=target_chat_id,
                 template_index=template_index,
-                enforce_limits=True,
+                enforce_limits=False,
                 client=client,
             )
 
@@ -2614,7 +2614,7 @@ async def run_timed_post_logic(
                     else:
                         ad_text = format_user_template(
                             ad_text_custom, promo_title, promo_link,
-                            enforce_limits=True,
+                            enforce_limits=False,
                         )
                         
                     # Pre-publish safety cleanup
@@ -2938,7 +2938,7 @@ async def run_single_campaign_logic(tenant_id: int, client: Client, target_link:
                             ad_text_custom, promoted_title, target_link,
                             members_count=ch_members,
                             publishing_channel_name=ch.get("title"),
-                            enforce_limits=True,
+                            enforce_limits=False,
                         )
                     
                     # Pre-publish safety cleanup
@@ -3680,7 +3680,7 @@ async def run_bulk_campaign_logic(
                                     extra_link=extra_target_link,
                                     members_count=ch_members,
                                     publishing_channel_name=ch.get("title"),
-                                    enforce_limits=True,
+                                    enforce_limits=False,
                                 )
                         
                         if await redis_client.get(f"tenant:{tenant_id}:campaign_global_pause"):
